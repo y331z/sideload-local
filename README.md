@@ -103,6 +103,11 @@ Structure :
 
 ## Nouveautés
 
+### 1.9.1
+
+- **Ajouter un lien ou une source n'installe plus rien.** Une barre de progression s'affiche (au moins 1,2 s, le temps que le clavier se range), puis une fenêtre montre l'**icône**, le **nom**, la **version** et le **développeur** de l'app, avec **Annuler** ou **Ajouter aux apps**. L'app rejoint « Mes apps » sans être signée ni installée : tu l'installes quand tu veux depuis son détail.
+- Pareil pour une source AltStore (nom, nombre d'apps, développeur → **Ajouter la source**) et pour « Obtenir » dans une source.
+
 ### 1.9
 
 - **Liste « Mes apps » épurée** : icône, nom, version et temps restant (« 6 jours »). Touche une app (flèche à droite) pour tout le reste : installer, re-signer, versions, source, signature, retirer de l'iPhone, ajouter l'IPA.
