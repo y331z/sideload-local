@@ -1,0 +1,79 @@
+# Compile Sideload Local sur un Mac de GitHub (Xcode + Rust), puis publie la release
+# « v<version> » avec SideloadLocal.ipa (non signée) si elle n'existe pas encore.
+# L'app cherche ses mises à jour dans la dernière release : c'est elle qui sera proposée.
+name: Release
+
+on:
+  push:
+    branches: [main, "claude/**"]
+    paths-ignore: ["README.md", "LICENSE"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Xcode le plus récent
+        run: |
+          XCODE=$(ls -d /Applications/Xcode*.app | grep -v beta | sort -V | tail -1)
+          echo "Xcode : $XCODE"
+          sudo xcode-select -s "$XCODE"
+          xcodebuild -version
+
+      - name: Rust pour iOS
+        run: rustup target add aarch64-apple-ios
+
+      - name: Cache Cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            core/target
+          key: cargo-ios-${{ hashFiles('core/Cargo.lock') }}
+
+      - name: Compilation (cœur Rust + app)
+        run: ./build.sh
+
+      - name: Version
+        id: version
+        run: |
+          V=$(grep -m1 'MARKETING_VERSION' SideloadLocal.xcodeproj/project.pbxproj | sed -E 's/.*= ([0-9.]+);/\1/')
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+          echo "Version $V"
+          # Vérifie que l'IPA est bien celle de Sideload Local, à cette version.
+          unzip -p build/SideloadLocal.ipa 'Payload/SideloadLocal.app/Info.plist' > /tmp/Info.plist
+          test "$(plutil -extract CFBundleShortVersionString raw /tmp/Info.plist)" = "$V"
+          test "$(plutil -extract SLBaseBundleIdentifier raw /tmp/Info.plist)" = "local.sideloadlocal.app"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SideloadLocal-${{ steps.version.outputs.version }}
+          path: build/SideloadLocal.ipa
+
+      - name: Publication de la release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          V: ${{ steps.version.outputs.version }}
+        run: |
+          if gh release view "v$V" >/dev/null 2>&1; then
+            echo "La release v$V existe déjà : rien à publier (augmente MARKETING_VERSION pour une nouvelle release)."
+            exit 0
+          fi
+          # Notes : la section « ### <version> » du README.
+          awk -v v="### $V" '$0==v{on=1; next} on && /^### /{exit} on && /^## /{exit} on{print}' README.md > notes.md
+          printf '\n**Mise à jour** : Réglages › Mises à jour › Rechercher une mise à jour, ou installe `SideloadLocal.ipa` avec Sideloadly / AltStore (IPA non signée).\n' >> notes.md
+          gh release create "v$V" build/SideloadLocal.ipa \
+            --title "Sideload Local $V" \
+            --notes-file notes.md \
+            --target "$GITHUB_SHA" \
+            --latest
