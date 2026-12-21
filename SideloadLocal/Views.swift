@@ -25,9 +25,24 @@ struct SideloadLocalApp: App {
             .environmentObject(model)
             .onOpenURL { url in if url.pathExtension.lowercased() == "ipa" { model.importIPA(url) } }
             .sheet(item: $model.prompt) { prompt in PromptView(prompt: prompt) }
+            .alert("Mise à jour disponible", isPresented: Binding(get: { model.availableUpdate != nil && model.prompt == nil },
+                                                                 set: { if !$0 { model.availableUpdate = nil } }),
+                   presenting: model.availableUpdate) { update in
+                Button("Mettre à jour") {
+                    model.availableUpdate = nil
+                    model.tab = 0
+                    Task { await model.installUpdate(update) }
+                }
+                Button("Plus tard", role: .cancel) { model.availableUpdate = nil }
+            } message: { update in
+                Text("Sideload Local \(update.version) est disponible (tu as la \(AppModel.currentVersion)). Elle sera téléchargée depuis GitHub et installée par-dessus l'app ; l'app se fermera à la fin, rouvre-la. LocalDevVPN doit être connecté.")
+            }
             .onChange(of: scenePhase) { _, phase in
                 switch phase {
-                case .active: Task { await model.autoRefreshNow(.open) }
+                case .active: Task {
+                    await model.checkForUpdate()
+                    await model.autoRefreshNow(.open)
+                }
                 case .background: model.scheduleBackgroundRefresh()
                 default: break
                 }
@@ -76,6 +91,24 @@ struct AppsView: View {
                     Section {
                         Label("Importe GPSLocal-iPhone.plist dans Réglages pour commencer.", systemImage: "exclamationmark.triangle")
                             .foregroundStyle(.orange)
+                    }
+                }
+                if model.updating {
+                    Section("Mise à jour de Sideload Local") {
+                        Text(model.updateStatus).font(.callout)
+                        if model.isBusy { ProgressView(value: model.progress) { Text(model.step).font(.caption) } }
+                        else { ProgressView() }
+                    }
+                } else if let update = model.latestKnownUpdate {
+                    Section {
+                        Button {
+                            Task { await model.installUpdate(update) }
+                        } label: {
+                            Label("Installer Sideload Local \(update.version)", systemImage: "arrow.down.circle.fill")
+                        }
+                        .disabled(model.isBusy)
+                    } footer: {
+                        Text("Une nouvelle version est disponible sur GitHub.")
                     }
                 }
                 Section {
@@ -310,6 +343,22 @@ struct SettingsView: View {
                     Text("Re-signature automatique")
                 } footer: {
                     Text("Les apps (puis Sideload Local lui-même) sont re-signées à l'ouverture de l'app et en arrière-plan quand iOS le permet. Pour une heure fixe : app Raccourcis › Automatisation › Heure de la journée › action « Re-signer les apps » › Exécuter immédiatement. LocalDevVPN doit être connecté (active « Connexion à la demande »). Si Apple demande un code, une notification te prévient.")
+                }
+                Section {
+                    LabeledContent("Version installée", value: AppModel.currentVersion)
+                    Button("Rechercher une mise à jour") { Task { await model.checkForUpdate(manual: true) } }
+                        .disabled(model.updating || model.isBusy)
+                    if let update = model.latestKnownUpdate {
+                        Button("Installer la version \(update.version)") { Task { await model.installUpdate(update) } }
+                            .disabled(model.updating || model.isBusy)
+                    }
+                    if !model.updateStatus.isEmpty {
+                        Text(model.updateStatus).font(.caption).foregroundStyle(.secondary)
+                    }
+                } header: {
+                    Text("Mises à jour")
+                } footer: {
+                    Text("Sideload Local regarde la dernière version publiée sur GitHub à l'ouverture (au plus toutes les 6 heures) et te la propose. La mise à jour se télécharge et s'installe directement sur l'iPhone, sans ordinateur.")
                 }
                 Section {
                     NavigationLink("Journal") { JournalView() }

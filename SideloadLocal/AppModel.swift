@@ -12,6 +12,15 @@ struct Prompt: Identifiable {
     let answer: (String?) -> Void
 }
 
+/// Nouvelle version de Sideload Local publiée sur GitHub.
+struct AppUpdate: Identifiable, Equatable {
+    var id: String { version }
+    let version: String
+    let notes: String
+    let ipaURL: URL
+    let pageURL: URL?
+}
+
 struct AppIDItem: Identifiable, Hashable {
     let id: String
     let bundleID: String
@@ -43,6 +52,13 @@ final class AppModel: ObservableObject {
     }
     /// Résumé de la dernière re-signature automatique.
     @Published private(set) var lastAutoSummary = ""
+    /// Mise à jour proposée (fenêtre « Mise à jour disponible »).
+    @Published var availableUpdate: AppUpdate?
+    /// Dernière version trouvée sur GitHub (même refusée), pour l'afficher dans Réglages.
+    @Published private(set) var latestKnownUpdate: AppUpdate?
+    @Published private(set) var updateStatus = ""
+    @Published private(set) var updating = false
+    private var lastUpdateCheck: Date?
     private var autoRunning = false
     private var lastAutoAttempt: Date?
     @Published private(set) var appIDs: [AppIDItem] = []
@@ -607,6 +623,102 @@ final class AppModel: ObservableObject {
         content.title = title
         content.body = body
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil))
+    }
+
+
+    // MARK: - Mises à jour depuis GitHub
+
+    static var currentVersion: String {
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
+    }
+
+    /// Dépôt GitHub des releases (« propriétaire/nom »), dans Info.plist.
+    private static var updateRepo: String? {
+        Bundle.main.object(forInfoDictionaryKey: "SLUpdateRepository") as? String
+    }
+
+    /// Vrai si `a` est une version plus récente que `b` (1.10 > 1.9, 1.3.1 > 1.3).
+    static func isNewer(_ a: String, than b: String) -> Bool {
+        let parse = { (v: String) in v.trimmingCharacters(in: CharacterSet(charactersIn: "vV ")).split(separator: ".").map { Int($0.prefix { $0.isNumber }) ?? 0 } }
+        let x = parse(a), y = parse(b)
+        for i in 0..<max(x.count, y.count) {
+            let l = i < x.count ? x[i] : 0, r = i < y.count ? y[i] : 0
+            if l != r { return l > r }
+        }
+        return false
+    }
+
+    /// Regarde la dernière release GitHub. `manual` : bouton Réglages (toujours vérifier
+    /// et dire le résultat) ; sinon au plus une fois toutes les 6 h, et une version
+    /// refusée avec « Plus tard » n'est reproposée qu'au lancement suivant.
+    func checkForUpdate(manual: Bool = false) async {
+        guard let repo = Self.updateRepo, !updating else { return }
+        if !manual, let last = lastUpdateCheck, Date().timeIntervalSince(last) < 6 * 3600 { return }
+        lastUpdateCheck = Date()
+        if manual { updateStatus = "Recherche…" }
+        do {
+            var request = URLRequest(url: URL(string: "https://api.github.com/repos/\(repo)/releases/latest")!)
+            request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+            request.setValue("SideloadLocal/\(Self.currentVersion)", forHTTPHeaderField: "User-Agent")
+            request.timeoutInterval = 15
+            let (data, response) = try await URLSession.shared.data(for: request)
+            guard (response as? HTTPURLResponse)?.statusCode == 200,
+                  let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let tag = json["tag_name"] as? String,
+                  let assets = json["assets"] as? [[String: Any]],
+                  let asset = assets.first(where: { ($0["name"] as? String)?.lowercased().hasSuffix(".ipa") == true }),
+                  let link = asset["browser_download_url"] as? String, let ipaURL = URL(string: link), ipaURL.scheme == "https"
+            else { throw EngineError(message: "réponse de GitHub inattendue") }
+            let version = tag.trimmingCharacters(in: CharacterSet(charactersIn: "vV "))
+            guard Self.isNewer(version, than: Self.currentVersion) else {
+                latestKnownUpdate = nil
+                if manual { updateStatus = "Sideload Local est à jour (\(Self.currentVersion))." }
+                return
+            }
+            let update = AppUpdate(version: version, notes: (json["body"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines),
+                                   ipaURL: ipaURL, pageURL: (json["html_url"] as? String).flatMap(URL.init(string:)))
+            latestKnownUpdate = update
+            updateStatus = "Version \(version) disponible."
+            if availableUpdate == nil { availableUpdate = update }
+            append("Mise à jour disponible : \(Self.currentVersion) → \(version)")
+        } catch {
+            if manual { updateStatus = "Recherche impossible : \(error.localizedDescription)" }
+            append("Recherche de mise à jour : \(error.localizedDescription)")
+        }
+    }
+
+    /// Télécharge l'IPA de la release et l'installe par-dessus Sideload Local.
+    func installUpdate(_ update: AppUpdate) async {
+        guard !updating else { return }
+        guard !isBusy else { updateStatus = "Une opération est en cours : réessaie quand elle est finie."; return }
+        updating = true
+        defer { updating = false }
+        do {
+            updateStatus = "Téléchargement de la version \(update.version)…"
+            append(updateStatus)
+            let (temp, response) = try await URLSession.shared.download(from: update.ipaURL)
+            guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw EngineError(message: "téléchargement refusé par GitHub") }
+            let file = FileManager.default.temporaryDirectory.appendingPathComponent("SideloadLocal-\(update.version).ipa")
+            try? FileManager.default.removeItem(at: file)
+            try FileManager.default.moveItem(at: temp, to: file)
+            defer { try? FileManager.default.removeItem(at: file) }
+            let app = try LibraryStore.importIPA(file)
+            // Sécurité : on n'installe par-dessus l'app que si c'est bien Sideload Local.
+            guard isSelf(app) else {
+                try? FileManager.default.removeItem(at: app.ipaURL)
+                if let icon = app.iconURL { try? FileManager.default.removeItem(at: icon) }
+                throw EngineError(message: "l'IPA téléchargée n'est pas Sideload Local (\(app.sourceBundleID ?? "?"))")
+            }
+            updateStatus = "Installation de la version \(update.version)… (l'app va se fermer)"
+            if await updateSelf(from: app) {
+                updateStatus = "Version \(update.version) installée."
+            } else {
+                updateStatus = "Échec de la mise à jour : \(lastError)"
+            }
+        } catch {
+            updateStatus = "Échec de la mise à jour : \(error.localizedDescription)"
+            append(updateStatus)
+        }
     }
 
 }
