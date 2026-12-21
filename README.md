@@ -30,7 +30,7 @@ Sideload Local signe l'IPA avec ton identifiant Apple, comme Sideloadly ou AltSt
 
 - **Ajouter une app** : bouton **+** dans l'onglet Apps, ou « Ouvrir avec Sideload Local » depuis Fichiers ou Safari sur un fichier `.ipa`.
 - **Installer** puis, tous les 7 jours, **Re-signer**. L'IPA reste gardée dans l'app pour ça.
-- **Mettre à jour Sideload Local** : à l'ouverture, l'app regarde la dernière release de ce dépôt GitHub et affiche **« Mise à jour disponible »**. Touche **Mettre à jour** : la nouvelle version se télécharge et s'installe sur l'iPhone, sans ordinateur (Réglages › Mises à jour pour chercher à la main). Tu peux aussi ajouter une `SideloadLocal.ipa` avec **+**. Dans les deux cas, elle s'installe par-dessus l'app sous le même identifiant, puis iOS ferme l'app : rouvre-la.
+- **Mettre à jour Sideload Local** : à l'ouverture, l'app regarde la dernière release de ce dépôt GitHub. S'il y a plus récent, une **bannière verte « Mise à jour disponible »** s'affiche en haut de « Mes apps ». Touche-la (ou Réglages › Mises à jour) : **Mettre à jour** télécharge la nouvelle version avec une barre d'avancée et un journal (erreurs comprises), puis **Redémarrer** l'installe par-dessus l'app sous le même identifiant. iOS ferme l'app : rouvre-la. Tu peux aussi ajouter une `SideloadLocal.ipa` avec **+**.
 - **Re-signer Sideload Local** : bouton dans l'onglet Apps. iOS ferme l'app pendant la mise à jour, c'est normal.
 - **Re-signature automatique** (Réglages) : tes apps, puis Sideload Local lui-même, sont re-signées toutes seules avant d'expirer. Voir ci-dessous.
 - **Compte › Identifiants d'app** et **Compte › Certificats** : voir et gérer ce qu'Apple a enregistré sur ton compte.
@@ -94,6 +94,12 @@ Structure :
 - `Vendor/isideload/` : [isideload](https://github.com/nab138/isideload) (MIT), avec une connexion anisette plus robuste.
 
 ## Nouveautés
+
+### 1.5
+
+- Bannière verte « Mise à jour disponible » en haut de « Mes apps ».
+- Écran Mises à jour : « Rechercher une mise à jour » (« Tu as déjà la dernière version » ou « Mise à jour disponible »), téléchargement avec barre d'avancée, journal des étapes et des erreurs, bouton **Redémarrer** pour appliquer.
+- Crédits dans Réglages.
 
 ### 1.4
 

@@ -25,17 +25,17 @@ struct SideloadLocalApp: App {
             .environmentObject(model)
             .onOpenURL { url in if url.pathExtension.lowercased() == "ipa" { model.importIPA(url) } }
             .sheet(item: $model.prompt) { prompt in PromptView(prompt: prompt) }
-            .alert("Mise à jour disponible", isPresented: Binding(get: { model.availableUpdate != nil && model.prompt == nil },
-                                                                 set: { if !$0 { model.availableUpdate = nil } }),
-                   presenting: model.availableUpdate) { update in
+            .alert("Mise à jour disponible", isPresented: Binding(get: { model.updateAlert != nil && model.prompt == nil },
+                                                                 set: { if !$0 { model.updateAlert = nil } }),
+                   presenting: model.updateAlert) { update in
                 Button("Mettre à jour") {
-                    model.availableUpdate = nil
-                    model.tab = 0
-                    Task { await model.installUpdate(update) }
+                    model.updateAlert = nil
+                    model.openUpdates()
+                    Task { await model.downloadUpdate(update) }
                 }
-                Button("Plus tard", role: .cancel) { model.availableUpdate = nil }
+                Button("Plus tard", role: .cancel) { model.updateAlert = nil }
             } message: { update in
-                Text("Sideload Local \(update.version) est disponible (tu as la \(AppModel.currentVersion)). Elle sera téléchargée depuis GitHub et installée par-dessus l'app ; l'app se fermera à la fin, rouvre-la. LocalDevVPN doit être connecté.")
+                Text("Sideload Local \(update.version) est disponible (tu as la \(AppModel.currentVersion)).")
             }
             .onChange(of: scenePhase) { _, phase in
                 switch phase {
@@ -93,24 +93,7 @@ struct AppsView: View {
                             .foregroundStyle(.orange)
                     }
                 }
-                if model.updating {
-                    Section("Mise à jour de Sideload Local") {
-                        Text(model.updateStatus).font(.callout)
-                        if model.isBusy { ProgressView(value: model.progress) { Text(model.step).font(.caption) } }
-                        else { ProgressView() }
-                    }
-                } else if let update = model.latestKnownUpdate {
-                    Section {
-                        Button {
-                            Task { await model.installUpdate(update) }
-                        } label: {
-                            Label("Installer Sideload Local \(update.version)", systemImage: "arrow.down.circle.fill")
-                        }
-                        .disabled(model.isBusy)
-                    } footer: {
-                        Text("Une nouvelle version est disponible sur GitHub.")
-                    }
-                }
+                UpdateBanner()
                 Section {
                     if model.apps.isEmpty {
                         Text("Ajoute une IPA avec le bouton +, ou ouvre un fichier .ipa avec Sideload Local depuis Fichiers ou Safari.")
@@ -345,20 +328,19 @@ struct SettingsView: View {
                     Text("Les apps (puis Sideload Local lui-même) sont re-signées à l'ouverture de l'app et en arrière-plan quand iOS le permet. Pour une heure fixe : app Raccourcis › Automatisation › Heure de la journée › action « Re-signer les apps » › Exécuter immédiatement. LocalDevVPN doit être connecté (active « Connexion à la demande »). Si Apple demande un code, une notification te prévient.")
                 }
                 Section {
-                    LabeledContent("Version installée", value: AppModel.currentVersion)
-                    Button("Rechercher une mise à jour") { Task { await model.checkForUpdate(manual: true) } }
-                        .disabled(model.updating || model.isBusy)
-                    if let update = model.latestKnownUpdate {
-                        Button("Installer la version \(update.version)") { Task { await model.installUpdate(update) } }
-                            .disabled(model.updating || model.isBusy)
+                    Button { model.showUpdates = true } label: {
+                        LabeledContent {
+                            if model.latestKnownUpdate != nil {
+                                Text("1").font(.caption.bold()).foregroundStyle(.white)
+                                    .frame(minWidth: 20, minHeight: 20).background(Circle().fill(.green))
+                            } else {
+                                Text(AppModel.currentVersion)
+                            }
+                        } label: {
+                            Label("Mises à jour", systemImage: "arrow.down.circle")
+                        }
                     }
-                    if !model.updateStatus.isEmpty {
-                        Text(model.updateStatus).font(.caption).foregroundStyle(.secondary)
-                    }
-                } header: {
-                    Text("Mises à jour")
-                } footer: {
-                    Text("Sideload Local regarde la dernière version publiée sur GitHub à l'ouverture (au plus toutes les 6 heures) et te la propose. La mise à jour se télécharge et s'installe directement sur l'iPhone, sans ordinateur.")
+                    .foregroundStyle(.primary)
                 }
                 Section {
                     NavigationLink("Journal") { JournalView() }
@@ -367,12 +349,171 @@ struct SettingsView: View {
                 } footer: {
                     Text("Tout ce que fait l'app, étape par étape. En cas de problème, partage-le : il ne contient ni ton mot de passe ni tes jetons.")
                 }
+                CreditsSection(app: "Sideload Local")
             }
             .navigationTitle("Réglages")
+            .navigationDestination(isPresented: $model.showUpdates) { UpdateView() }
             .onDisappear { model.saveSettings() }
             .fileImporter(isPresented: $importing, allowedContentTypes: [.propertyList, .xml, .data, .item]) { result in
                 if case let .success(url) = result { model.importPairing(url) }
             }
+        }
+    }
+}
+
+// MARK: - Mises à jour
+
+/// Bannière verte en haut de « Mes apps » quand une mise à jour est disponible.
+struct UpdateBanner: View {
+    @EnvironmentObject private var model: AppModel
+
+    var body: some View {
+        if let update = model.latestKnownUpdate {
+            Section {
+                Button { model.openUpdates() } label: {
+                    Label {
+                        Text(bannerText(update))
+                    } icon: {
+                        Image(systemName: "arrow.down.circle.fill")
+                    }
+                    .foregroundStyle(.green)
+                }
+            }
+        }
+    }
+
+    private func bannerText(_ update: AppUpdate) -> String {
+        switch model.updatePhase {
+        case .downloading: return "Téléchargement de Sideload Local \(update.version)…"
+        case .ready: return "Sideload Local \(update.version) est prête : touche pour redémarrer."
+        case .installing: return "Installation de Sideload Local \(update.version)…"
+        default: return "Mise à jour disponible : Sideload Local \(update.version)"
+        }
+    }
+}
+
+/// Écran Mises à jour : rechercher, télécharger (barre d'avancée), journal, redémarrer.
+struct UpdateView: View {
+    @EnvironmentObject private var model: AppModel
+
+    var body: some View {
+        List {
+            Section {
+                HStack(spacing: 14) {
+                    AppIconView(url: Bundle.main.url(forResource: "AppIcon60x60@2x", withExtension: "png"), size: 60)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Sideload Local").font(.headline)
+                        Text("Version \(AppModel.currentVersion)").font(.subheadline).foregroundStyle(.secondary)
+                    }
+                }
+                .padding(.vertical, 4)
+            }
+            Section { status } footer: { footer }
+            if case .available(let update) = model.updatePhase, !update.notes.isEmpty {
+                Section("Nouveautés") {
+                    Text(update.notes).font(.callout).textSelection(.enabled)
+                }
+            }
+            if !model.updateLog.isEmpty {
+                Section("Journal") {
+                    ForEach(model.updateLog.reversed()) { line in
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            Image(systemName: line.isError ? "xmark.circle.fill" : "checkmark.circle")
+                                .foregroundStyle(line.isError ? .red : .secondary)
+                                .font(.caption)
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(line.text).font(.caption).foregroundStyle(line.isError ? .red : .primary)
+                                Text(line.date.formatted(date: .omitted, time: .standard)).font(.caption2).foregroundStyle(.tertiary)
+                            }
+                        }
+                        .textSelection(.enabled)
+                    }
+                }
+            }
+        }
+        .navigationTitle("Mises à jour")
+        .navigationBarTitleDisplayMode(.inline)
+        .task { if case .idle = model.updatePhase { await model.checkForUpdate(manual: true) } }
+        .refreshable { if !model.isUpdating { await model.checkForUpdate(manual: true) } }
+    }
+
+    @ViewBuilder private var status: some View {
+        switch model.updatePhase {
+        case .idle, .upToDate:
+            Label("Tu as déjà la dernière version.", systemImage: "checkmark.seal.fill").foregroundStyle(.green)
+            Button("Rechercher une mise à jour") { Task { await model.checkForUpdate(manual: true) } }
+        case .checking:
+            HStack { ProgressView(); Text("Recherche sur GitHub…").foregroundStyle(.secondary) }
+        case .available(let update):
+            Label("Mise à jour disponible : \(update.version)", systemImage: "arrow.down.circle.fill").foregroundStyle(.green)
+            Button {
+                Task { await model.downloadUpdate(update) }
+            } label: {
+                Text(update.size > 0 ? "Mettre à jour (\(ByteCountFormatter.string(fromByteCount: update.size, countStyle: .file)))" : "Mettre à jour")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent).tint(.green)
+            .disabled(model.isBusy)
+        case .downloading(let fraction):
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Téléchargement… \(Int(fraction * 100)) %").font(.callout)
+                ProgressView(value: fraction).tint(.green)
+            }
+        case .ready(let update):
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Version \(update.version) prête.").font(.callout)
+                ProgressView(value: 1).tint(.green)
+            }
+            Button {
+                Task { await model.applyUpdate() }
+            } label: {
+                Label("Redémarrer", systemImage: "arrow.clockwise").frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent).tint(.green)
+            .disabled(model.isBusy)
+        case .installing(let update):
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Installation de la version \(update.version)…").font(.callout)
+                ProgressView(value: model.progress).tint(.green)
+                if !model.step.isEmpty { Text(model.step).font(.caption).foregroundStyle(.secondary) }
+            }
+        case .failed(let message):
+            Label(message, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red).font(.callout)
+            Button("Réessayer") { Task { await model.retryUpdate() } }
+        }
+    }
+
+    @ViewBuilder private var footer: some View {
+        switch model.updatePhase {
+        case .ready:
+            Text("« Redémarrer » installe la nouvelle version par-dessus l'app, qui se ferme ensuite : rouvre-la. Tes apps et réglages sont gardés. LocalDevVPN doit être connecté.")
+        case .installing:
+            Text("Ne quitte pas l'app. Elle se fermera toute seule à la fin.")
+        default:
+            Text("Les mises à jour viennent des releases GitHub de Sideload Local et s'installent directement sur l'iPhone, sans ordinateur.")
+        }
+    }
+}
+
+// MARK: - Crédits
+
+struct CreditsSection: View {
+    let app: String
+
+    var body: some View {
+        Section {
+            LabeledContent("Développé par", value: AppModel.author)
+            if let url = URL(string: "https://github.com/\(AppModel.repository)") {
+                Link(destination: url) {
+                    Label("Code source sur GitHub", systemImage: "chevron.left.forwardslash.chevron.right")
+                }
+            }
+        } header: {
+            Text("Crédits")
+        } footer: {
+            Text("\(app) \(AppModel.currentVersion) · libre et gratuit (licence MIT).")
+                .frame(maxWidth: .infinity, alignment: .center)
+                .padding(.top, 8)
         }
     }
 }
