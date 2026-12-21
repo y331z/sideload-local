@@ -306,3 +306,23 @@ pub unsafe extern "C" fn sl_revoke_certificate(engine: *mut SlEngine, serial: *c
         Err(e) => to_c(e),
     }
 }
+
+/// Nom, identifiant et icône d'une IPA. L'icône (PNG) est écrite dans
+/// `icon_dest` si l'IPA en a une. `out_name` / `out_bundle_id` : à libérer.
+/// Retourne false si l'IPA est illisible.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sl_ipa_info(
+    ipa_path: *const c_char,
+    icon_dest: *const c_char,
+    out_name: *mut *mut c_char,
+    out_bundle_id: *mut *mut c_char,
+) -> bool {
+    let Some(path) = (unsafe { from_c(ipa_path) }) else { return false };
+    let Some(info) = crate::ipa_info(std::path::Path::new(&path)) else { return false };
+    if let (Some(icon), Some(dest)) = (&info.icon, unsafe { from_c(icon_dest) }) {
+        let _ = std::fs::write(dest, icon);
+    }
+    lines_out(info.name, out_name);
+    lines_out(info.bundle_id, out_bundle_id);
+    true
+}

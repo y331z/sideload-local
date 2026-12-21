@@ -442,6 +442,64 @@ fn ipa_bundle_id(path: &std::path::Path) -> Option<String> {
     dict.get("CFBundleIdentifier")?.as_string().map(str::to_string)
 }
 
+/// Nom affiché, identifiant et icône (PNG) de l'app principale d'une IPA.
+pub struct IpaInfo {
+    pub name: String,
+    pub bundle_id: String,
+    pub icon: Option<Vec<u8>>,
+}
+
+/// Lit le nom, l'identifiant et la plus grande icône PNG de l'app (sans tout extraire).
+pub fn ipa_info(path: &std::path::Path) -> Option<IpaInfo> {
+    let mut zip = zip::ZipArchive::new(std::fs::File::open(path).ok()?).ok()?;
+    let names: Vec<String> = zip.file_names().filter_map(|n| n.ok().map(|n| n.to_string())).collect();
+    let info_path = names.iter().find(|n| n.starts_with("Payload/") && n.ends_with(".app/Info.plist") && n.matches('/').count() == 2)?.clone();
+    let app_dir = info_path.strip_suffix("Info.plist")?.to_string();
+    let mut bytes = Vec::new();
+    std::io::Read::read_to_end(&mut zip.by_name(&info_path).ok()?, &mut bytes).ok()?;
+    let dict: plist::Dictionary = plist::from_bytes(&bytes).ok()?;
+    let text = |k: &str| dict.get(k).and_then(|v| v.as_string()).map(str::to_string).filter(|s| !s.is_empty());
+    let name = text("CFBundleDisplayName").or_else(|| text("CFBundleName")).unwrap_or_default();
+    let bundle_id = text("CFBundleIdentifier").unwrap_or_default();
+
+    // Noms d'icônes déclarés (iPhone, puis iPad, puis anciennes clés).
+    let mut prefixes: Vec<String> = Vec::new();
+    for key in ["CFBundleIcons", "CFBundleIcons~ipad"] {
+        let primary = dict.get(key).and_then(|v| v.as_dictionary()).and_then(|d| d.get("CFBundlePrimaryIcon")).and_then(|v| v.as_dictionary());
+        if let Some(files) = primary.and_then(|p| p.get("CFBundleIconFiles")).and_then(|v| v.as_array()) {
+            prefixes.extend(files.iter().filter_map(|f| f.as_string().map(str::to_string)));
+        }
+        if let Some(n) = primary.and_then(|p| p.get("CFBundleIconName")).and_then(|v| v.as_string()) {
+            prefixes.push(n.to_string());
+        }
+    }
+    if let Some(files) = dict.get("CFBundleIconFiles").and_then(|v| v.as_array()) {
+        prefixes.extend(files.iter().filter_map(|f| f.as_string().map(str::to_string)));
+    }
+    prefixes.extend(text("CFBundleIconFile"));
+    prefixes.extend(["AppIcon".to_string(), "Icon".to_string()]);
+    let prefixes: Vec<String> = prefixes.into_iter().map(|p| p.trim_end_matches(".png").to_string()).filter(|p| !p.is_empty()).collect();
+
+    // Plus grand PNG à la racine de l'app dont le nom commence par un de ces noms.
+    let mut best: Option<(u64, String)> = None;
+    for n in &names {
+        let Some(file) = n.strip_prefix(&app_dir) else { continue };
+        if file.contains('/') || !file.to_lowercase().ends_with(".png") || !prefixes.iter().any(|p| file.starts_with(p.as_str())) {
+            continue;
+        }
+        let size = zip.by_name(n).map(|f| f.size()).unwrap_or(0);
+        if best.as_ref().is_none_or(|(s, _)| size > *s) {
+            best = Some((size, n.clone()));
+        }
+    }
+    let icon = best.and_then(|(_, n)| {
+        let mut data = Vec::new();
+        std::io::Read::read_to_end(&mut zip.by_name(&n).ok()?, &mut data).ok()?;
+        Some(data)
+    });
+    Some(IpaInfo { name, bundle_id, icon })
+}
+
 /// Vrai si l'IPA (ou le dossier .app) contient une app Apple Watch.
 fn has_watch_app(path: &std::path::Path) -> bool {
     if path.is_dir() {
@@ -537,6 +595,10 @@ mod tests {
         let o = zip::write::SimpleFileOptions::default();
         z.start_file("Payload/T.app/Info.plist", o).unwrap();
         z.write_all(&info("com.test.app")).unwrap();
+        z.start_file("Payload/T.app/AppIcon60x60@2x.png", o).unwrap();
+        z.write_all(b"png2x-plus-grand").unwrap();
+        z.start_file("Payload/T.app/AppIcon29x29.png", o).unwrap();
+        z.write_all(b"petit").unwrap();
         z.start_file("Payload/T.app/Watch/W.app/Info.plist", o).unwrap();
         z.write_all(&info("com.test.app.watchkitapp")).unwrap();
         z.start_file("Payload/T.app/PlugIns/E.appex/Info.plist", o).unwrap();
@@ -544,6 +606,9 @@ mod tests {
         z.finish().unwrap();
 
         assert!(has_watch_app(&ipa));
+        let info = ipa_info(&ipa).unwrap();
+        assert_eq!(info.bundle_id, "com.test.app");
+        assert_eq!(info.icon.as_deref(), Some(&b"png2x-plus-grand"[..]));
         assert_eq!(ipa_bundle_id(&ipa).as_deref(), Some("com.test.app"));
         let app = prepare_app(&ipa, &dir, Some("com.autre.id")).unwrap();
         assert!(!app.join("Watch").exists());

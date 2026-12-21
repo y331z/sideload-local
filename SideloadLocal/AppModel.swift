@@ -71,6 +71,7 @@ final class AppModel: ObservableObject {
         sl_log_init(Self.journalURL.path)
         let info = Bundle.main.infoDictionary
         append("Sideload Local \(info?["CFBundleShortVersionString"] ?? "?") (\(info?["CFBundleIdentifier"] ?? "?")), iOS \(UIDevice.current.systemVersion)")
+        loadMissingIcons()
         append("Appairage : \(hasPairing ? "présent" : "absent"), IP \(deviceIP), anisette \(anisetteURL), identifiant Apple : \(Credentials.email.map(Self.censor) ?? "aucun")")
     }
 
@@ -112,6 +113,25 @@ final class AppModel: ObservableObject {
 
     // MARK: - Fichiers
 
+    /// Icônes des apps ajoutées avant la version 1.3 : lues une fois dans leur IPA.
+    private func loadMissingIcons() {
+        let missing = apps.filter { $0.iconFile == nil }
+        guard !missing.isEmpty else { return }
+        Task.detached(priority: .utility) {
+            var updated: [SideloadedApp] = []
+            for var app in missing where LibraryStore.readInfo(&app) && app.iconFile != nil {
+                updated.append(app)
+            }
+            guard !updated.isEmpty else { return }
+            await MainActor.run {
+                for app in updated {
+                    if let i = self.apps.firstIndex(where: { $0.id == app.id }) { self.apps[i].iconFile = app.iconFile }
+                }
+                LibraryStore.save(self.apps)
+            }
+        }
+    }
+
     func importPairing(_ url: URL) {
         do {
             try PairingStore.save(from: url)
@@ -133,6 +153,7 @@ final class AppModel: ObservableObject {
     func remove(_ app: SideloadedApp) {
         guard busyApp != app.id else { return }
         try? FileManager.default.removeItem(at: app.ipaURL)
+        if let icon = app.iconURL { try? FileManager.default.removeItem(at: icon) }
         apps.removeAll { $0.id == app.id }
         LibraryStore.save(apps)
     }

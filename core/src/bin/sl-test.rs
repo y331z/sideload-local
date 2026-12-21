@@ -37,6 +37,20 @@ async fn main() {
         let _ = std::fs::remove_dir_all(dir);
         return;
     }
+    // sl-test icone <ipa> <icone.png> : nom, identifiant et icône d'une IPA.
+    if args.len() == 4 && args[1] == "icone" {
+        match sideload_core::ipa_info(std::path::Path::new(&args[2])) {
+            Some(info) => {
+                let size = info.icon.as_ref().map(|i| i.len()).unwrap_or(0);
+                if let Some(icon) = info.icon {
+                    std::fs::write(&args[3], icon).expect("écriture de l'icône");
+                }
+                println!("{} ({}) icône : {size} octets", info.name, info.bundle_id);
+            }
+            None => eprintln!("IPA illisible"),
+        }
+        return;
+    }
     if args.len() < 4 {
         eprintln!("usage : sl-test apps|install <ip> <GPSLocal-iPhone.plist> [ipa] [identifiant Apple]");
         std::process::exit(2);

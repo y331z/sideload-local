@@ -94,6 +94,11 @@ Structure :
 
 ## Nouveautés
 
+### 1.3
+
+- Les icônes des apps s'affichent à côté de leur nom dans « Mes apps ».
+- Le vrai nom de l'app (lu dans l'IPA) remplace le nom du fichier à l'ajout.
+
 ### 1.2
 
 - Re-signature automatique des apps et de Sideload Local lui-même, avec délai réglable (de la veille à 6 jours avant l'expiration).

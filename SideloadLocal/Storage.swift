@@ -37,8 +37,11 @@ struct SideloadedApp: Codable, Identifiable, Hashable {
     var name: String
     var bundleID: String?
     var installedAt: Date?
+    /// Icône extraite de l'IPA (PNG), dans le dossier de la bibliothèque.
+    var iconFile: String?
 
     var ipaURL: URL { LibraryStore.directory.appendingPathComponent(fileName) }
+    var iconURL: URL? { iconFile.map { LibraryStore.directory.appendingPathComponent($0) } }
     /// Les profils d'un compte Apple gratuit expirent au bout de 7 jours.
     var expiresAt: Date? { installedAt.map { $0.addingTimeInterval(7 * 24 * 3600) } }
 }
@@ -64,12 +67,25 @@ enum LibraryStore {
     static func importIPA(_ source: URL) throws -> SideloadedApp {
         let scoped = source.startAccessingSecurityScopedResource()
         defer { if scoped { source.stopAccessingSecurityScopedResource() } }
-        let app = SideloadedApp(fileName: UUID().uuidString + ".ipa",
+        var app = SideloadedApp(fileName: UUID().uuidString + ".ipa",
                                 name: source.deletingPathExtension().lastPathComponent)
         try FileManager.default.copyItem(at: source, to: app.ipaURL)
+        // Vrai nom de l'app et son icône, lus dans l'IPA.
+        readInfo(&app)
         // Ouverte depuis une autre app : iOS en a mis une copie dans Documents/Inbox.
         if source.pathComponents.contains("Inbox") { try? FileManager.default.removeItem(at: source) }
         return app
+    }
+
+    /// Remplit le nom (si l'IPA en déclare un) et l'icône. Faux si l'IPA est illisible.
+    @discardableResult
+    static func readInfo(_ app: inout SideloadedApp) -> Bool {
+        let icon = app.fileName.replacingOccurrences(of: ".ipa", with: ".png")
+        let iconURL = directory.appendingPathComponent(icon)
+        guard let info = readIPAInfo(app.ipaURL, iconURL: iconURL) else { return false }
+        if !info.name.isEmpty, app.installedAt == nil { app.name = info.name }
+        app.iconFile = FileManager.default.fileExists(atPath: iconURL.path) ? icon : nil
+        return true
     }
 }
 

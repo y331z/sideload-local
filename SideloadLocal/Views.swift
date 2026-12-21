@@ -95,11 +95,14 @@ struct AppsView: View {
                     Button {
                         Task { await model.refreshSelf() }
                     } label: {
+                        HStack(spacing: 12) {
+                        AppIconView(url: Bundle.main.url(forResource: "AppIcon60x60@2x", withExtension: "png"))
                         VStack(alignment: .leading) {
                             Text("Re-signer Sideload Local (7 jours)")
                             if let date = model.selfExpiresAt {
                                 Text("Expire \(date.formatted(.relative(presentation: .named)))").font(.caption).foregroundStyle(.secondary)
                             }
+                        }
                         }
                     }
                     .disabled(model.isBusy)
@@ -129,7 +132,8 @@ struct AppRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack {
+            HStack(spacing: 12) {
+                AppIconView(url: app.iconURL)
                 VStack(alignment: .leading) {
                     Text(app.name).font(.headline)
                     if let expires = app.expiresAt {
@@ -154,6 +158,31 @@ struct AppRow: View {
             }
         }
         .padding(.vertical, 2)
+    }
+}
+
+/// Icône d'app aux coins arrondis, ou une icône neutre si l'IPA n'en a pas.
+struct AppIconView: View {
+    let url: URL?
+    var size: CGFloat = 48
+
+    var body: some View {
+        Group {
+            if let url, let image = UIImage(contentsOfFile: url.path) {
+                Image(uiImage: image).resizable().interpolation(.high)
+            } else {
+                Image(systemName: "app.dashed")
+                    .resizable()
+                    .scaledToFit()
+                    .padding(size * 0.18)
+                    .foregroundStyle(.secondary)
+                    .background(Color(.secondarySystemFill))
+            }
+        }
+        .frame(width: size, height: size)
+        .clipShape(RoundedRectangle(cornerRadius: size * 0.225, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: size * 0.225, style: .continuous).stroke(Color.primary.opacity(0.08), lineWidth: 0.5))
+        .accessibilityHidden(true)
     }
 }
 

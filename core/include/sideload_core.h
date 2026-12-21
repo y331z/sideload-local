@@ -23,3 +23,4 @@ char *sl_list_app_ids(SlEngine *engine, char **out);
 char *sl_delete_app_id(SlEngine *engine, const char *app_id_id);
 char *sl_list_certificates(SlEngine *engine, char **out);
 char *sl_revoke_certificate(SlEngine *engine, const char *serial);
+bool sl_ipa_info(const char *ipa_path, const char *icon_dest, char **out_name, char **out_bundle_id);

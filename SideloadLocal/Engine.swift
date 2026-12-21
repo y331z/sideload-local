@@ -52,6 +52,14 @@ private func take(_ pointer: UnsafeMutablePointer<CChar>?) -> String? {
     return String(cString: pointer)
 }
 
+/// Nom, identifiant et icône d'une IPA (l'icône est écrite dans `iconURL` si elle existe).
+func readIPAInfo(_ ipa: URL, iconURL: URL) -> (name: String, bundleID: String)? {
+    var name: UnsafeMutablePointer<CChar>?
+    var bundleID: UnsafeMutablePointer<CChar>?
+    guard sl_ipa_info(ipa.path, iconURL.path, &name, &bundleID) else { return nil }
+    return (take(name) ?? "", take(bundleID) ?? "")
+}
+
 /// Enveloppe du cœur Rust (libsideload_core) : une file série, un moteur.
 final class Engine: @unchecked Sendable {
     private let queue = DispatchQueue(label: "local.sideloadlocal.engine")
