@@ -103,17 +103,33 @@ impl DeveloperSession {
 
         let body = base.into_iter().chain(body).collect();
 
-        let text = self
-            .client
-            .post(url)?
-            .body(plist_to_xml_string(&body))
-            .headers(
-                self.get_headers()
-                    .await
-                    .context("Failed to get anisette headers")?,
-            )
-            .send()
-            .await?
+        // Apple répond parfois 503 (service momentanément indisponible) ou 429 : on
+        // réessaie avec une attente croissante. Une réponse 5xx/429 veut dire que la
+        // requête n'a pas été traitée, donc pas de doublon (identifiant d'app, etc.).
+        let mut attempt: u32 = 0;
+        let response = loop {
+            attempt += 1;
+            let response = self
+                .client
+                .post(url)?
+                .body(plist_to_xml_string(&body))
+                .headers(
+                    self.get_headers()
+                        .await
+                        .context("Failed to get anisette headers")?,
+                )
+                .send()
+                .await?;
+            let status = response.status();
+            let transient = GrandSlam::is_transient(status) || status == reqwest::StatusCode::TOO_MANY_REQUESTS;
+            if !transient || attempt > 4 {
+                break response;
+            }
+            let delay = GrandSlam::retry_delay(attempt);
+            warn!("Apple : {status} pour {url}, nouvel essai dans {delay:?}");
+            GrandSlam::sleep(delay).await;
+        };
+        let text = response
             .error_for_status()
             .context("Developer request failed")?
             .text()

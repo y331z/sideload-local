@@ -903,6 +903,9 @@ final class AppModel: ObservableObject {
             append("→ Vérifie que LocalDevVPN est connecté (adresse 10.7.0.1) et que le fichier d'appairage est le dernier créé.")
         } else if text.contains("anisette") || text.contains("provision") {
             append("→ Le serveur anisette est injoignable : un profil DNS, un bloqueur ou un contrôle parental le bloque peut-être. Essaie un autre serveur dans Réglages (ex. https://ani.sidestore.io) ou désactive le filtre.")
+        } else if text.contains("503") || text.contains("502") || text.contains("504") || text.contains("Service Temporarily Unavailable") {
+            append("→ Les serveurs d'Apple sont momentanément indisponibles (erreur 503). Sideload Local a déjà réessayé plusieurs fois : réessaie dans quelques minutes.")
+            loggedIn = false
         } else if text.contains("Vérification de l'appairage") {
             append("→ L'iPhone ne fait plus confiance à ce fichier d'appairage (réinitialisation, mise à jour, autre ordinateur). Branche l'iPhone, touche « Se fier », refais GPSLocal-iPhone.plist avec gpslocal-pair puis importe-le dans Réglages.")
         } else if text.contains("-20970") || text.contains("-22406") {

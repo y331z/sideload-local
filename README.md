@@ -78,6 +78,7 @@ Les apps sont re-signées d'abord, Sideload Local en dernier (iOS ferme l'app pe
 | `Tunnel Remote Pairing … délai dépassé` | LocalDevVPN n'est pas connecté, ou l'IP dans Réglages n'est pas `10.7.0.1`. |
 | `-22406` / mot de passe refusé | Vérifie le mot de passe. Depuis la version 1.1, l'e-mail est automatiquement mis en minuscules (une majuscule faisait refuser le mot de passe). |
 | `anisette` / `provision` | Le serveur anisette est bloqué (DNS chiffré, bloqueur, contrôle parental). Essaie un autre serveur dans Réglages, par exemple `https://ani.sidestore.io`. |
+| `503 Service Temporarily Unavailable` (gsa.apple.com) | Les serveurs d'Apple refusent momentanément. Depuis la 1.7, l'app réessaie toute seule (jusqu'à ~30 s) ; si ça persiste, réessaie quelques minutes plus tard. |
 | `PermissionDenied` | Réglages › Confidentialité et sécurité › Réseau local : autorise Sideload Local. |
 | `Certificat .p12 : mot de passe incorrect` | Retape le mot de passe choisi à l'export du `.p12`. |
 | `ce .p12 ne correspond pas au profil` | Le profil a été créé pour un autre certificat : télécharge le profil qui inclut ce certificat. |
@@ -108,6 +109,7 @@ Structure :
 - **IPA sur l'iPhone** : les `.ipa` de Fichiers › Sur mon iPhone › Sideload Local (et des dossiers ajoutés) s'affichent dans l'onglet Apps avec **Installer** et **Signer** (IPA signée enregistrée dans Fichiers, à partager).
 - **Apps déjà signées** : détection des apps installées et signées sur l'iPhone (Sideloadly, AltStore, certificat…), ajoutées à « Mes apps » avec l'expiration de leur profil et leur icône.
 - Correction : re-signer (ou remplacer) une app installée sous un identifiant emprunté à une autre app la ré-installait comme une deuxième app (nouvel identifiant consommé, données perdues) dès qu'il restait des identifiants libres. Elle garde maintenant son identifiant.
+- Correction : une erreur 503 passagère des serveurs d'Apple (« Failed to get xcode token », « Service Temporarily Unavailable ») faisait échouer la connexion, les identifiants d'app ou l'installation. L'app réessaie maintenant automatiquement, avec une attente croissante (2, 4, 8, 15 s), et affiche un message clair si Apple reste indisponible.
 - Un message s'affiche quand on lance une installation alors qu'une autre est en cours (avant : rien ne se passait).
 
 ### 1.6

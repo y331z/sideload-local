@@ -142,37 +142,46 @@ impl GrandSlam {
         additional_headers: Option<HeaderMap>,
         retry_limit: Option<u32>,
     ) -> Result<Dictionary, Report> {
-        let result = self
-            .post(url)?
-            .headers(
-                additional_headers
-                    .clone()
-                    .unwrap_or_else(reqwest::header::HeaderMap::new),
-            )
-            .body(plist_to_xml_string(body))
-            .send()
-            .await
-            .context("Failed to send grandslam request")?;
-
-        if let Some(retries) = retry_limit
-            && result.status() == reqwest::StatusCode::TOO_MANY_REQUESTS
-        {
-            if retries > 0 {
-                warn!(
-                    "Received 429 Too Many Requests, retrying request ({} retries left)",
-                    retries
-                );
-                return Box::pin(self.plist_request(
-                    url,
-                    body,
-                    additional_headers,
-                    Some(retries - 1),
-                ))
+        // Erreurs passagères d'Apple (429 trop de requêtes, 500/502/503/504 serveur
+        // indisponible, coupure réseau) : on réessaie avec une attente croissante au lieu
+        // d'échouer tout de suite. Les 5xx et les coupures ont droit à 4 essais de plus.
+        let mut limit_429 = retry_limit.unwrap_or(0);
+        let mut transient_left: u32 = 4;
+        let mut attempt: u32 = 0;
+        let result = loop {
+            attempt += 1;
+            let sent = self
+                .post(url)?
+                .headers(
+                    additional_headers
+                        .clone()
+                        .unwrap_or_else(reqwest::header::HeaderMap::new),
+                )
+                .body(plist_to_xml_string(body))
+                .send()
                 .await;
-            } else {
-                bail!("Received 429 Too Many Requests, no retries left");
+            let delay = Self::retry_delay(attempt);
+            match sent {
+                Ok(r) if r.status() == reqwest::StatusCode::TOO_MANY_REQUESTS => {
+                    if limit_429 == 0 {
+                        bail!("Received 429 Too Many Requests, no retries left");
+                    }
+                    limit_429 -= 1;
+                    warn!("Apple : 429 Too Many Requests, nouvel essai dans {delay:?} ({limit_429} restant(s))");
+                }
+                Ok(r) if Self::is_transient(r.status()) && transient_left > 0 => {
+                    transient_left -= 1;
+                    warn!("Apple : {} pour {url}, nouvel essai dans {delay:?} ({transient_left} restant(s))", r.status());
+                }
+                Ok(r) => break r,
+                Err(e) if transient_left > 0 => {
+                    transient_left -= 1;
+                    warn!("Apple : requête échouée ({e}), nouvel essai dans {delay:?} ({transient_left} restant(s))");
+                }
+                Err(e) => return Err(e).context("Failed to send grandslam request")?,
             }
-        }
+            Self::sleep(delay).await;
+        };
 
         let resp = result
             .error_for_status()
@@ -196,6 +205,24 @@ impl GrandSlam {
 
         Ok(response_plist)
     }
+
+    /// Réponses d'Apple qui valent la peine d'un nouvel essai.
+    pub(crate) fn is_transient(status: reqwest::StatusCode) -> bool {
+        matches!(status.as_u16(), 500 | 502 | 503 | 504)
+    }
+
+    /// 2 s, 4 s, 8 s, puis 15 s.
+    pub(crate) fn retry_delay(attempt: u32) -> std::time::Duration {
+        std::time::Duration::from_secs((1u64 << attempt.min(4)).min(15))
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) async fn sleep(delay: std::time::Duration) {
+        tokio::time::sleep(delay).await;
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) async fn sleep(_delay: std::time::Duration) {}
 
     fn base_headers(
         client_info: &AnisetteClientInfo,
