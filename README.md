@@ -103,6 +103,20 @@ Structure :
 
 ## Nouveautés
 
+### 1.8
+
+- **Mises à jour des apps** : donne une source à une app (lien GitHub ou source AltStore / SideStore). Une bannière verte « Nouvelle version de GPS Local : 1.3 → 1.4 » s'affiche dans Apps et dans le nouvel onglet **Sources**, avec **Mettre à jour** ou **Ignorer cette version**.
+- **Jamais de retour en arrière tout seul** : seule une version plus récente sur tous ses numéros est proposée (« 7.5.1-9.2.2 » → « 7.6.0-9.2.2 » oui, « 7.6.0-9.1.0 » non). Avant d'installer, l'IPA téléchargée est vérifiée : même app, pas plus ancienne, **même mod** (mêmes fichiers de tweak).
+- **Toutes les versions** : touche une app pour voir toutes les versions de sa source et installer celle que tu veux, même plus ancienne (après confirmation). **Revenir à la version précédente** : l'IPA d'avant est gardée.
+- **Recherche automatique de source** pour les apps sans source : dans tes sources AltStore et la liste `sources.json` du dépôt (par identifiant d'app), puis sur GitHub (par nom). Toujours à confirmer.
+- **Ajouter depuis un lien** (bouton +) : dépôt GitHub, lien direct vers une `.ipa` ou source AltStore. L'onglet **Sources** permet de parcourir une source AltStore et d'installer ses apps.
+- Un dépôt qui ne publie que des `.deb` est signalé : un `.deb` est un tweak pour iPhone jailbreaké, pas une app ; il faut une IPA où le tweak est déjà injecté.
+- **Plusieurs comptes Apple** (Compte) : passe de l'un à l'autre d'un geste. Chaque app est re-signée avec son compte. Quand un compte n'a plus d'identifiant d'app (0 sur 10), la fenêtre propose d'utiliser un autre compte, ou Sideload Local bascule tout seul (réglage).
+- **Limite de 3 apps** : le compteur « n/3 » est affiché, et si l'iPhone refuse une 4e app, Sideload Local propose d'en retirer une de l'iPhone (son IPA est gardée) puis installe la nouvelle. **Retirer de l'iPhone** dans le détail de chaque app.
+- **Apparence** (Réglages) : thème clair / sombre / système, 8 couleurs, effet **Liquid Glass** (iOS 26) activable, animations réduites, et **8 icônes d'app** au choix.
+- **Serveur anisette** : liste de serveurs avec test du temps de réponse, ou serveur personnalisé.
+- Plus rapide : icônes gardées en mémoire, journal lu par la fin seulement.
+
 ### 1.7
 
 - **Certificats importés** : signe avec ton propre certificat (`.p12` + mot de passe + `.mobileprovision`) au lieu de l'identifiant Apple, par défaut ou app par app. Vérification à l'import (mot de passe, certificat du profil, iPhone dans le profil, expiration). Re-signature automatique selon l'expiration du profil.
