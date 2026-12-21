@@ -87,6 +87,25 @@ func inspectCertificate(_ identity: CustomIdentity, pairing: Data?) throws -> St
     return take(out) ?? ""
 }
 
+/// Détails d'une IPA : nom, identifiant, version, build, empreinte du mod.
+struct IPADetails {
+    let name: String
+    let bundleID: String
+    let version: String
+    let build: String
+    let fingerprint: [String]
+}
+
+/// Lit les détails d'une IPA (l'icône est écrite dans `iconURL` si elle existe).
+func readIPADetails(_ ipa: URL, iconURL: URL?) -> IPADetails? {
+    var out: UnsafeMutablePointer<CChar>?
+    guard take(sl_ipa_details(ipa.path, iconURL?.path, &out)) == nil, let line = take(out) else { return nil }
+    let f = line.split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
+    guard f.count >= 5 else { return nil }
+    return IPADetails(name: f[0], bundleID: f[1], version: f[2], build: f[3],
+                      fingerprint: f[4].split(separator: ",").map(String.init))
+}
+
 /// Enveloppe du cœur Rust (libsideload_core) : une file série, un moteur.
 final class Engine: @unchecked Sendable {
     private let queue = DispatchQueue(label: "local.sideloadlocal.engine")
@@ -178,6 +197,13 @@ final class Engine: @unchecked Sendable {
     func prepareApp(_ ipa: URL, bundleID: String) async throws -> URL {
         let path = try await text { sl_prepare_app(self.handle, ipa.path, bundleID, $0) }
         return URL(fileURLWithPath: path, isDirectory: true)
+    }
+
+    /// Désinstalle une app de l'iPhone.
+    func uninstall(bundleID: String, pairing: Data, ip: String, port: UInt16) async throws {
+        try await simple {
+            withBytes(pairing) { pair, pairLen in sl_uninstall(self.handle, pair, pairLen, ip, port, bundleID) }
+        }
     }
 
     func listAppIDs() async throws -> String { try await text { sl_list_app_ids(self.handle, $0) } }

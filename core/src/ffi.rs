@@ -501,6 +501,50 @@ pub unsafe extern "C" fn sl_ipa_info(
     true
 }
 
+/// Détails d'une IPA, une ligne : « nom\tidentifiant\tversion\tbuild\tempreinte (virgules) ».
+/// L'icône (PNG) est écrite dans `icon_dest` (peut être NULL). Retourne NULL ou l'erreur.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sl_ipa_details(ipa_path: *const c_char, icon_dest: *const c_char, out: *mut *mut c_char) -> *mut c_char {
+    let Some(path) = (unsafe { from_c(ipa_path) }) else { return to_c("chemin invalide") };
+    let Some(info) = crate::ipa_info(std::path::Path::new(&path)) else { return to_c("IPA illisible") };
+    if let (Some(icon), Some(dest)) = (&info.icon, unsafe { from_c(icon_dest) }) {
+        let _ = std::fs::write(dest, icon);
+    }
+    let clean = |s: &str| s.replace(['\t', '\n', ','], " ");
+    lines_out(
+        format!(
+            "{}\t{}\t{}\t{}\t{}",
+            clean(&info.name),
+            info.bundle_id,
+            clean(&info.version),
+            clean(&info.build),
+            info.fingerprint.iter().map(|f| clean(f)).collect::<Vec<_>>().join(",")
+        ),
+        out,
+    );
+    std::ptr::null_mut()
+}
+
+/// Désinstalle `bundle_id` de l'iPhone. Retourne NULL ou l'erreur.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sl_uninstall(engine: *mut SlEngine, pairing: *const u8, pairing_len: usize, ip: *const c_char, port: u16, bundle_id: *const c_char) -> *mut c_char {
+    let Some(sl) = (unsafe { engine.as_mut() }) else { return to_c("moteur absent") };
+    let pairing = match unsafe { read_pairing(pairing, pairing_len) } {
+        Ok(p) => p,
+        Err(e) => return to_c(e),
+    };
+    let host = unsafe { from_c(ip) }.unwrap_or_default();
+    let Some(id) = (unsafe { from_c(bundle_id) }).filter(|s| !s.is_empty()) else { return to_c("identifiant invalide") };
+    let result = sl.runtime.block_on(async {
+        let mut tunnel = connect(&host, port, &pairing).await?;
+        tunnel.uninstall(&id).await
+    });
+    match result {
+        Ok(()) => std::ptr::null_mut(),
+        Err(e) => to_c(e),
+    }
+}
+
 /// Prépare `ipa_path` sous l'identifiant `bundle_id` (mise à jour de Sideload Local).
 /// `out_path` : dossier .app à passer à sl_install (à libérer). Retourne NULL ou l'erreur.
 #[unsafe(no_mangle)]

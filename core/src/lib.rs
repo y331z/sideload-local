@@ -152,6 +152,16 @@ impl Tunnel {
         Ok(list)
     }
 
+    /// Désinstalle une app de l'iPhone (ses données sont supprimées par iOS).
+    pub async fn uninstall(&mut self, bundle_id: &str) -> Result<()> {
+        let mut proxy = InstallationProxyClient::connect_rsd(&mut self.adapter, &mut self.handshake)
+            .await
+            .map_err(|e| err("Service d'installation", e))?;
+        proxy.uninstall(bundle_id, None).await.map_err(|e| err(&format!("Désinstallation de {bundle_id}"), e))?;
+        info!("Désinstallée : {bundle_id}");
+        Ok(())
+    }
+
     /// Apps déjà signées et installées sur l'iPhone (Sideloadly, AltStore, autre
     /// Sideload Local, certificat de développeur…), avec la date d'expiration de leur
     /// profil. Les icônes sont écrites dans `icons_dir/<identifiant>.png`.
@@ -639,6 +649,31 @@ pub struct IpaInfo {
     pub name: String,
     pub bundle_id: String,
     pub icon: Option<Vec<u8>>,
+    /// CFBundleShortVersionString (ex. « 9.2.2 »).
+    pub version: String,
+    /// CFBundleVersion (numéro de build).
+    pub build: String,
+    /// « Empreinte » d'une app modifiée : noms des bibliothèques ajoutées (.dylib hors
+    /// bibliothèques Swift, dossiers de tweak), triés. Deux IPA du même mod ont la même.
+    pub fingerprint: Vec<String>,
+}
+
+/// Fichiers qui trahissent un tweak injecté (et pas l'app d'origine).
+fn fingerprint(names: &[String], app_dir: &str) -> Vec<String> {
+    let mut found: Vec<String> = names
+        .iter()
+        .filter_map(|n| n.strip_prefix(app_dir))
+        .filter_map(|rel| {
+            let file = rel.rsplit('/').next().unwrap_or(rel);
+            let lower = file.to_lowercase();
+            let is_tweak_lib = lower.ends_with(".dylib") && !lower.starts_with("libswift");
+            let is_substrate = ["cydiasubstrate", "ellekit", "substitute", "orion"].iter().any(|k| lower.starts_with(k));
+            (is_tweak_lib || is_substrate).then(|| file.to_string())
+        })
+        .collect();
+    found.sort();
+    found.dedup();
+    found
 }
 
 /// Lit le nom, l'identifiant et la plus grande icône PNG de l'app (sans tout extraire).
@@ -653,6 +688,9 @@ pub fn ipa_info(path: &std::path::Path) -> Option<IpaInfo> {
     let text = |k: &str| dict.get(k).and_then(|v| v.as_string()).map(str::to_string).filter(|s| !s.is_empty());
     let name = text("CFBundleDisplayName").or_else(|| text("CFBundleName")).unwrap_or_default();
     let bundle_id = text("CFBundleIdentifier").unwrap_or_default();
+    let version = text("CFBundleShortVersionString").unwrap_or_default();
+    let build = text("CFBundleVersion").unwrap_or_default();
+    let fingerprint = fingerprint(&names, &app_dir);
 
     // Noms d'icônes déclarés (iPhone, puis iPad, puis anciennes clés).
     let mut prefixes: Vec<String> = Vec::new();
@@ -689,7 +727,7 @@ pub fn ipa_info(path: &std::path::Path) -> Option<IpaInfo> {
         std::io::Read::read_to_end(&mut zip.by_name(&n).ok()?, &mut data).ok()?;
         Some(data)
     });
-    Some(IpaInfo { name, bundle_id, icon })
+    Some(IpaInfo { name, bundle_id, icon, version, build, fingerprint })
 }
 
 /// Vrai si l'IPA (ou le dossier .app) contient une app Apple Watch.
@@ -801,6 +839,10 @@ mod tests {
         let info = ipa_info(&ipa).unwrap();
         assert_eq!(info.bundle_id, "com.test.app");
         assert_eq!(info.icon.as_deref(), Some(&b"png2x-plus-grand"[..]));
+        assert!(info.fingerprint.is_empty());
+        assert_eq!(fingerprint(&["Payload/T.app/Frameworks/EeveeSpotify.dylib".into(), "Payload/T.app/Frameworks/libswiftCore.dylib".into(),
+                                 "Payload/T.app/Frameworks/CydiaSubstrate.framework/CydiaSubstrate".into()], "Payload/T.app/"),
+                   vec!["CydiaSubstrate".to_string(), "EeveeSpotify.dylib".to_string()]);
         assert_eq!(ipa_bundle_id(&ipa).as_deref(), Some("com.test.app"));
         let app = prepare_app(&ipa, &dir, Some("com.autre.id")).unwrap();
         assert!(!app.join("Watch").exists());

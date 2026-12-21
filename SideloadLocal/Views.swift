@@ -10,6 +10,9 @@ extension UTType {
 struct SideloadLocalApp: App {
     @StateObject private var model = AppModel.shared
     @Environment(\.scenePhase) private var scenePhase
+    @AppStorage("theme") private var theme = "system"
+    @AppStorage("accent") private var accent = AccentChoice.violet.rawValue
+    @AppStorage("reduceAnimations") private var reduceAnimations = false
 
     init() {
         AppModel.registerBackgroundTask()
@@ -19,10 +22,20 @@ struct SideloadLocalApp: App {
         WindowGroup {
             TabView(selection: $model.tab) {
                 AppsView().tabItem { Label("Apps", systemImage: "square.stack.3d.up") }.tag(0)
+                SourcesView().tabItem { Label("Sources", systemImage: "shippingbox") }.tag(3)
+                    .badge(model.appsWithUpdates.count)
                 AccountView().tabItem { Label("Compte", systemImage: "person.crop.circle") }.tag(1)
                 SettingsView().tabItem { Label("Réglages", systemImage: "gearshape") }.tag(2)
             }
             .environmentObject(model)
+            .tint((AccentChoice(rawValue: accent) ?? .violet).color)
+            .preferredColorScheme(theme == "light" ? .light : theme == "dark" ? .dark : nil)
+            .transaction { if reduceAnimations { $0.animation = nil } }
+            .sheet(item: $model.limitPrompt) { prompt in LimitPromptView(prompt: prompt).environmentObject(model) }
+            .alert("Sideload Local", isPresented: Binding(get: { model.linkMessage != nil && model.prompt == nil },
+                                                          set: { if !$0 { model.linkMessage = nil } })) {
+                Button("OK") { model.linkMessage = nil }
+            } message: { Text(model.linkMessage ?? "") }
             .onOpenURL { url in if url.pathExtension.lowercased() == "ipa" { model.importIPA(url) } }
             .sheet(item: $model.prompt) { prompt in PromptView(prompt: prompt) }
             .sheet(item: $model.signedExport) { export in SignedExportView(export: export) }
@@ -56,6 +69,7 @@ struct SideloadLocalApp: App {
                     await model.checkForUpdate()
                     await model.autoRefreshNow(.open)
                     await model.detectInstalledApps(manual: false)
+                    await model.checkAppUpdates(manual: false)
                 }
                 case .background: model.scheduleBackgroundRefresh()
                 default: break
@@ -104,6 +118,8 @@ struct AppsView: View {
     /// Ce que le sélecteur importe : gardé tel quel jusqu'à l'ouverture suivante.
     @State private var importTarget: AppsImport = .ipa
     @State private var showingImporter = false
+    @State private var askingLink = false
+    @State private var link = ""
 
     private func open(_ target: AppsImport) {
         importTarget = target
@@ -120,18 +136,31 @@ struct AppsView: View {
                     }
                 }
                 UpdateBanner()
+                if !model.appsWithUpdates.isEmpty {
+                    Section {
+                        ForEach(model.appsWithUpdates) { app in
+                            if let update = app.available {
+                                UpdateCard(app: app, update: update)
+                                    .listRowInsets(EdgeInsets(top: 6, leading: 12, bottom: 6, trailing: 12))
+                                    .listRowBackground(Color.clear)
+                            }
+                        }
+                    }
+                }
                 Section {
                     if model.apps.isEmpty {
                         Text("Ajoute une IPA avec le bouton +, ou ouvre un fichier .ipa avec Sideload Local depuis Fichiers ou Safari.")
                             .foregroundStyle(.secondary)
                     }
-                    ForEach(model.apps) { app in AppRow(app: app) { open(.attach(app)) } }
+                    ForEach(model.apps) { app in
+                        NavigationLink { AppDetailView(appID: app.id) } label: { AppRow(app: app) { open(.attach(app)) } }
+                    }
                         .onDelete { indexes in indexes.map { model.apps[$0] }.forEach(model.remove) }
                         .deleteDisabled(model.isBusy)
                 } header: {
                     Text("Mes apps")
                 } footer: {
-                    Text("Avec un identifiant Apple gratuit : 3 apps à la fois, à re-signer tous les 7 jours. Avec un certificat importé : selon son profil. LocalDevVPN doit être connecté. Touche longuement une app pour choisir sa signature ou créer une IPA signée.")
+                    Text("Apps avec l'identifiant Apple gratuit sur l'iPhone : \(model.freeAppsInstalled)/3 (Sideload Local compris), à re-signer tous les 7 jours. Avec un certificat importé : pas de limite, selon son profil. LocalDevVPN doit être connecté. Touche une app pour ses versions, sa source et sa signature.")
                 }
                 FoundIPAsSection(open: open)
                 DeviceAppsSection()
@@ -167,12 +196,25 @@ struct AppsView: View {
             .toolbar {
                 Menu {
                     Button { open(.ipa) } label: { Label("Ajouter une IPA…", systemImage: "doc.badge.plus") }
+                    Button { askingLink = true } label: { Label("Ajouter depuis un lien…", systemImage: "link.badge.plus") }
                     Button { open(.folder) } label: { Label("Chercher les IPA dans un dossier…", systemImage: "folder.badge.plus") }
                     Button { Task { await model.detectInstalledApps(manual: true) } } label: {
                         Label("Détecter les apps signées de l'iPhone", systemImage: "iphone.and.arrow.forward")
                     }
                 } label: { Image(systemName: "plus") }
                 .disabled(model.isBusy)
+            }
+            .alert("Ajouter depuis un lien", isPresented: $askingLink) {
+                TextField("github.com/… ou lien .ipa / source", text: $link)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+                Button("Ajouter") {
+                    let text = link
+                    link = ""
+                    Task { await model.addFromLink(text) }
+                }
+                Button("Annuler", role: .cancel) { link = "" }
+            } message: {
+                Text("Lien d'un dépôt GitHub (la dernière .ipa est installée et ses mises à jour suivies), lien direct vers une .ipa, ou source AltStore.")
             }
             .fileImporter(isPresented: $showingImporter, allowedContentTypes: importingFolder ? [.folder] : [.ipa, .zip, .data]) { result in
                 guard case let .success(url) = result else { return }
@@ -292,7 +334,13 @@ struct AppRow: View {
             HStack(spacing: 12) {
                 AppIconView(url: app.iconURL)
                 VStack(alignment: .leading) {
-                    Text(app.name).font(.headline)
+                    HStack(spacing: 6) {
+                        Text(app.name).font(.headline)
+                        if app.available != nil {
+                            Image(systemName: "arrow.down.circle.fill").foregroundStyle(.green).font(.caption)
+                                .accessibilityLabel("Mise à jour disponible")
+                        }
+                    }
                     if let expires = app.expiresAt {
                         Text(expires < Date() ? "Expirée : re-signe-la"
                              : model.autoRefresh && app.hasIPA ? "Expire \(expires.formatted(.relative(presentation: .named))) · re-signée auto \(model.refreshDate(expires).formatted(.relative(presentation: .named)))"
@@ -346,7 +394,7 @@ struct AppRow: View {
     }
 
     private var subtitle: String {
-        var parts = [model.signerName(for: app)]
+        var parts = [app.displayVersion.map { "v\($0)" }, model.signerName(for: app), app.source?.label].compactMap { $0 }
         if !app.hasIPA { parts.append("IPA à ajouter pour re-signer") }
         else if app.onDevice == true, app.installedAt == nil, let signer = app.deviceSigner { parts.append("signée par \(signer)") }
         return parts.joined(separator: " · ")
@@ -378,6 +426,18 @@ struct SignedExportView: View {
     }
 }
 
+/// Icônes déjà chargées : pas de relecture du disque à chaque affichage.
+enum IconCache {
+    private static let cache = NSCache<NSString, UIImage>()
+    static func image(_ url: URL) -> UIImage? {
+        let key = url.path as NSString
+        if let image = cache.object(forKey: key) { return image }
+        guard let image = UIImage(contentsOfFile: url.path) else { return nil }
+        cache.setObject(image, forKey: key)
+        return image
+    }
+}
+
 /// Icône d'app aux coins arrondis, ou une icône neutre si l'IPA n'en a pas.
 struct AppIconView: View {
     let url: URL?
@@ -385,7 +445,7 @@ struct AppIconView: View {
 
     var body: some View {
         Group {
-            if let url, let image = UIImage(contentsOfFile: url.path) {
+            if let url, let image = IconCache.image(url) {
                 Image(uiImage: image).resizable().interpolation(.high)
             } else {
                 Image(systemName: "app.dashed")
@@ -420,6 +480,7 @@ struct AccountView: View {
                     } footer: {
                         Text("Le mot de passe est gardé uniquement dans le trousseau de cet iPhone, pour re-signer les apps sans le retaper.")
                     }
+                    AccountsSection()
                     Section("Compte développeur") {
                         NavigationLink { AppIDsView() } label: { Label("Identifiants d'app", systemImage: "number.square") }
                         NavigationLink { CertificatesView() } label: { Label("Certificats", systemImage: "checkmark.seal") }
@@ -687,6 +748,14 @@ struct SettingsView: View {
                     Text("Les apps (puis Sideload Local lui-même) sont re-signées à l'ouverture de l'app et en arrière-plan quand iOS le permet. Pour une heure fixe : app Raccourcis › Automatisation › Heure de la journée › action « Re-signer les apps » › Exécuter immédiatement. LocalDevVPN doit être connecté (active « Connexion à la demande »). Si Apple demande un code, une notification te prévient.")
                 }
                 Section {
+                    NavigationLink { AppearanceView() } label: { Label("Apparence, couleur et icône", systemImage: "paintpalette") }
+                    NavigationLink { AnisetteServersView() } label: {
+                        LabeledContent {
+                            Text(URL(string: model.anisetteURL)?.host ?? model.anisetteURL)
+                        } label: { Label("Serveur anisette", systemImage: "server.rack") }
+                    }
+                }
+                Section {
                     LabeledContent("Sideload Local", value: "Fichiers › Sur mon iPhone")
                     ForEach(Array(model.ipaFolders.enumerated()), id: \.offset) { _, folder in
                         Label(folder.lastPathComponent, systemImage: "folder")
@@ -926,6 +995,13 @@ struct PromptView: View {
                 case .appIDs:
                     Section {
                         Text("Ton compte Apple gratuit a utilisé ses 10 identifiants d'app de la semaine. Tu peux installer cette app sous un identifiant déjà créé : l'app qui l'utilisait sera remplacée sur l'iPhone.")
+                        ForEach(Credentials.accounts.filter { $0 != Credentials.email }, id: \.self) { email in
+                            Button {
+                                reply("account:" + email)
+                            } label: {
+                                Label("Utiliser l'autre compte \(email)", systemImage: "person.crop.circle.badge.plus")
+                            }
+                        }
                         ForEach(appIDs, id: \.id) { item in
                             Button {
                                 reply(item.id)
@@ -1005,6 +1081,7 @@ struct JournalView: View {
                 Menu {
                     Button("Effacer le journal", role: .destructive) {
                         try? Data().write(to: AppModel.journalURL)
+                        lastSize = .max
                         load()
                     }
                 } label: { Image(systemName: "ellipsis.circle") }
@@ -1018,9 +1095,18 @@ struct JournalView: View {
         }
     }
 
-    /// Les 400 dernières lignes.
+    @State private var lastSize: UInt64 = .max
+
+    /// Les 400 dernières lignes, en ne lisant que la fin du fichier, et seulement s'il a changé.
     private func load() {
-        guard let data = try? Data(contentsOf: AppModel.journalURL) else { text = ""; return }
+        let url = AppModel.journalURL
+        let size = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? UInt64) ?? 0
+        guard size != lastSize else { return }
+        lastSize = size
+        guard let handle = try? FileHandle(forReadingFrom: url) else { text = ""; return }
+        defer { try? handle.close() }
+        try? handle.seek(toOffset: size > 96_000 ? size - 96_000 : 0)
+        let data = (try? handle.readToEnd()) ?? Data()
         let lines = String(decoding: data, as: UTF8.self).split(separator: "\n", omittingEmptySubsequences: false)
         let tail = lines.suffix(400).joined(separator: "\n")
         if tail != text { text = tail }

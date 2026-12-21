@@ -42,7 +42,19 @@ jobs:
           key: cargo-ios-${{ hashFiles('core/Cargo.lock') }}
 
       - name: Compilation (cœur Rust + app)
-        run: ./build.sh
+        run: |
+          set -o pipefail
+          ./build.sh 2>&1 | tee build.log
+
+      - name: Erreurs de compilation (annotations)
+        if: failure()
+        run: |
+          # Chaque erreur Swift/Rust devient une annotation lisible depuis l'API GitHub.
+          grep -E "(error|erreur)(\[E[0-9]+\])?:" build.log | grep -v "^warning" | sort -u | head -40 | while IFS= read -r line; do
+            echo "::error title=Compilation::$line"
+          done
+          tail -60 build.log | sed 's/^/::notice title=Fin du journal::/' | tail -30
+          exit 1
 
       - name: Version
         id: version

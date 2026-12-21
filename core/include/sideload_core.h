@@ -34,4 +34,8 @@ char *sl_delete_app_id(SlEngine *engine, const char *app_id_id);
 char *sl_list_certificates(SlEngine *engine, char **out);
 char *sl_revoke_certificate(SlEngine *engine, const char *serial);
 bool sl_ipa_info(const char *ipa_path, const char *icon_dest, char **out_name, char **out_bundle_id);
+// « nom\tidentifiant\tversion\tbuild\tempreinte » ; icône PNG écrite dans icon_dest.
+char *sl_ipa_details(const char *ipa_path, const char *icon_dest, char **out);
+char *sl_uninstall(SlEngine *engine, const uint8_t *pairing, size_t pairing_len, const char *ip, uint16_t port,
+                   const char *bundle_id);
 char *sl_prepare_app(SlEngine *engine, const char *ipa_path, const char *bundle_id, char **out_path);

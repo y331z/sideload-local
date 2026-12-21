@@ -49,12 +49,36 @@ struct SideloadedApp: Codable, Identifiable, Hashable {
     var onDevice: Bool?
     /// Certificat qui l'a signée, lu sur l'iPhone (ex. « Apple Development: … »).
     var deviceSigner: String?
+    /// Où chercher ses nouvelles versions (GitHub ou source AltStore).
+    var source: UpdateSource?
+    /// Source trouvée automatiquement, pas encore acceptée.
+    var suggestedSource: UpdateSource?
+    /// Version de l'IPA gardée (CFBundleShortVersionString) et son build.
+    var version: String?
+    var buildVersion: String?
+    /// Version telle que la source la nomme (ex. « 7.5.1-9.2.2 »), si installée depuis la source.
+    var sourceVersion: String?
+    /// Fichiers du tweak injecté (empreinte du mod), pour ne pas passer à un autre mod.
+    var fingerprint: [String]?
+    /// IPA précédente, gardée pour revenir en arrière.
+    var previousFileName: String?
+    var previousVersion: String?
+    /// Version que l'utilisateur a choisi d'ignorer.
+    var ignoredVersion: String?
+    /// Nouvelle version trouvée dans la source.
+    var available: AvailableVersion?
+    /// Identifiant Apple qui l'a signée (plusieurs comptes).
+    var appleAccount: String?
 
     var ipaURL: URL { LibraryStore.directory.appendingPathComponent(fileName) }
     var iconURL: URL? { iconFile.map { LibraryStore.directory.appendingPathComponent($0) } }
     /// Vrai si l'IPA est gardée dans l'app (sinon : app trouvée sur l'iPhone, IPA à ajouter).
     var hasIPA: Bool { !fileName.isEmpty && FileManager.default.fileExists(atPath: ipaURL.path) }
     var isInstalled: Bool { installedAt != nil || onDevice == true }
+    var previousURL: URL? { previousFileName.map { LibraryStore.directory.appendingPathComponent($0) } }
+    var hasPrevious: Bool { previousURL.map { FileManager.default.fileExists(atPath: $0.path) } ?? false }
+    /// Version affichée : celle de la source si connue, sinon celle de l'IPA.
+    var displayVersion: String? { sourceVersion ?? version }
     /// Expiration du profil ; un compte Apple gratuit donne 7 jours.
     var expiresAt: Date? { profileExpiresAt ?? installedAt.map { $0.addingTimeInterval(7 * 24 * 3600) } }
 }
@@ -308,16 +332,27 @@ enum LibraryStore {
         return app
     }
 
-    /// Remplit le nom (si l'IPA en déclare un) et l'icône. Faux si l'IPA est illisible.
+    /// Remplit le nom (si l'IPA en déclare un), l'icône, la version et l'empreinte. Faux si l'IPA est illisible.
     @discardableResult
     static func readInfo(_ app: inout SideloadedApp) -> Bool {
         let icon = app.fileName.replacingOccurrences(of: ".ipa", with: ".png")
         let iconURL = directory.appendingPathComponent(icon)
-        guard let info = readIPAInfo(app.ipaURL, iconURL: iconURL) else { return false }
-        if !info.name.isEmpty, app.installedAt == nil { app.name = info.name }
+        guard let info = readIPADetails(app.ipaURL, iconURL: iconURL) else { return false }
+        if !info.name.isEmpty, app.installedAt == nil, app.onDevice != true { app.name = info.name }
         if !info.bundleID.isEmpty { app.sourceBundleID = info.bundleID }
-        app.iconFile = FileManager.default.fileExists(atPath: iconURL.path) ? icon : nil
+        app.version = info.version.isEmpty ? nil : info.version
+        app.buildVersion = info.build.isEmpty ? nil : info.build
+        app.fingerprint = info.fingerprint
+        if FileManager.default.fileExists(atPath: iconURL.path) { app.iconFile = icon }
         return true
+    }
+
+    /// Copie un fichier IPA déjà dans l'app (téléchargé) sans passer par la sécurité de Fichiers.
+    static func adopt(_ file: URL, name: String) throws -> SideloadedApp {
+        var app = SideloadedApp(fileName: UUID().uuidString + ".ipa", name: name)
+        try FileManager.default.moveItem(at: file, to: app.ipaURL)
+        readInfo(&app)
+        return app
     }
 }
 
@@ -338,8 +373,33 @@ enum Credentials {
         return String(data: data, encoding: .utf8)
     }
 
+    /// Tous les identifiants Apple enregistrés (le premier ajouté en premier).
+    static var accounts: [String] {
+        get {
+            var list = UserDefaults.standard.stringArray(forKey: "appleIDs") ?? []
+            if let email, !list.contains(email) { list.insert(email, at: 0) }
+            return list
+        }
+        set { UserDefaults.standard.set(newValue, forKey: "appleIDs") }
+    }
+
+    /// Rend `email` actif (il doit avoir un mot de passe enregistré).
+    static func activate(_ email: String) {
+        self.email = email
+    }
+
+    /// Oublie un seul identifiant.
+    static func remove(_ email: String) {
+        SecItemDelete([kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
+                       kSecAttrAccount as String: email] as CFDictionary)
+        accounts = accounts.filter { $0 != email }
+        if self.email == email { self.email = accounts.first }
+    }
+
     static func save(email: String, password: String) {
-        delete()
+        SecItemDelete([kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
+                       kSecAttrAccount as String: email] as CFDictionary)
+        if !accounts.contains(email) { accounts = accounts + [email] }
         let item: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
                                    kSecAttrAccount as String: email, kSecValueData as String: Data(password.utf8),
                                    kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly]

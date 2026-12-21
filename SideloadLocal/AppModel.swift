@@ -31,6 +31,13 @@ struct DuplicateImport: Identifiable {
 }
 
 /// IPA signée par « Signer », à partager ou à retrouver dans Fichiers.
+/// Limite de 3 apps d'un compte gratuit atteinte : apps qu'on peut retirer de l'iPhone.
+struct LimitPrompt: Identifiable {
+    let id = UUID()
+    let app: SideloadedApp
+    let candidates: [SideloadedApp]
+}
+
 struct SignedExport: Identifiable {
     let id = UUID()
     let url: URL
@@ -107,7 +114,7 @@ final class AppModel: ObservableObject {
         didSet { UserDefaults.standard.set(refreshDaysBefore, forKey: "refreshDaysBefore"); scheduleBackgroundRefresh() }
     }
     /// Résumé de la dernière re-signature automatique.
-    @Published private(set) var lastAutoSummary = ""
+    @Published var lastAutoSummary = ""
     /// État de la mise à jour de Sideload Local (écran Mises à jour).
     @Published private(set) var updatePhase: UpdatePhase = .idle
     /// Dernière version trouvée sur GitHub, plus récente que celle installée (bannière verte).
@@ -124,20 +131,20 @@ final class AppModel: ObservableObject {
     private var downloadedUpdate: SideloadedApp?
     private var autoRunning = false
     private var lastAutoAttempt: Date?
-    @Published private(set) var appIDs: [AppIDItem] = []
-    @Published private(set) var appIDsLeft: String?
-    @Published private(set) var certificates: [CertificateItem] = []
+    @Published var appIDs: [AppIDItem] = []
+    @Published var appIDsLeft: String?
+    @Published var certificates: [CertificateItem] = []
     @Published private(set) var accountError: String?
     @Published private(set) var accountLoading = false
     @Published var apps: [SideloadedApp] = LibraryStore.load()
     @Published var deviceIP: String = UserDefaults.standard.string(forKey: "ip") ?? "10.7.0.1"
     @Published var anisetteURL: String = UserDefaults.standard.string(forKey: "anisette") ?? "https://ani.iloader.app"
     @Published private(set) var hasPairing = PairingStore.load() != nil
-    @Published private(set) var appleID: String? = Credentials.email
-    @Published private(set) var loggedIn = false
-    @Published private(set) var busyApp: UUID?
-    @Published private(set) var step = ""
-    @Published private(set) var progress = 0.0
+    @Published var appleID: String? = Credentials.email
+    @Published var loggedIn = false
+    @Published var busyApp: UUID?
+    @Published var step = ""
+    @Published var progress = 0.0
     @Published var prompt: Prompt?
     @Published var tab = 0
     @Published private(set) var loginError: String?
@@ -157,6 +164,22 @@ final class AppModel: ObservableObject {
     @Published private(set) var detectingApps = false
     @Published private(set) var deviceSummary = ""
     @Published var signedExport: SignedExport?
+    /// Identifiants Apple enregistrés.
+    @Published var accounts: [String] = Credentials.accounts
+    /// Bascule automatique sur un autre compte quand il ne reste plus d'identifiant d'app.
+    @Published var autoSwitchAccount: Bool = UserDefaults.standard.bool(forKey: "autoSwitchAccount") {
+        didSet { UserDefaults.standard.set(autoSwitchAccount, forKey: "autoSwitchAccount") }
+    }
+    /// Compte à utiliser au prochain essai (choisi quand il n'y a plus d'identifiant d'app).
+    var pendingAccountSwitch: String?
+    /// Limite de 3 apps atteinte : laquelle retirer de l'iPhone ?
+    @Published var limitPrompt: LimitPrompt?
+    /// Mises à jour des apps (sources GitHub / AltStore).
+    @Published var checkingAppUpdates = false
+    @Published var appUpdatesSummary = ""
+    var lastAppUpdateCheck: Date?
+    /// Message à afficher après « Ajouter depuis un lien » ou une source.
+    @Published var linkMessage: String?
     private var detectedThisLaunch = false
 
     /// Journal détaillé (cœur Rust + interface), affiché dans Réglages › Journal.
@@ -182,10 +205,10 @@ final class AppModel: ObservableObject {
         return "\(parts[0].prefix(2))***@\(parts[1])"
     }
 
-    private lazy var engine = makeEngine()
-    private var engineAnisetteURL = ""
+    lazy var engine = makeEngine()
+    var engineAnisetteURL = ""
 
-    private func makeEngine() -> Engine {
+    func makeEngine() -> Engine {
         engineAnisetteURL = anisetteURL
         return Engine(dataDirectory: appSupport.appendingPathComponent("isideload", isDirectory: true), anisetteURL: anisetteURL)
     }
@@ -209,7 +232,7 @@ final class AppModel: ObservableObject {
 
     var defaultCertificate: ImportedCertificate? { certificate(key: defaultSigner) }
 
-    private func certificate(key: String?) -> ImportedCertificate? {
+    func certificate(key: String?) -> ImportedCertificate? {
         guard let key, key != "apple" else { return nil }
         return importedCertificates.first { $0.id.uuidString == key }
     }
@@ -328,7 +351,7 @@ final class AppModel: ObservableObject {
         } catch { append("Erreur : \(error.localizedDescription)") }
     }
 
-    private func attach(_ app: SideloadedApp, to index: Int) {
+    func attach(_ app: SideloadedApp, to index: Int) {
         var entry = apps[index]
         if entry.hasIPA { try? FileManager.default.removeItem(at: entry.ipaURL) }
         if let icon = app.iconFile {
@@ -343,7 +366,7 @@ final class AppModel: ObservableObject {
     }
 
     /// Même app : même identifiant d'origine, ou même identifiant installé (sans le suffixe d'équipe).
-    private func isSameApp(_ a: SideloadedApp, _ b: SideloadedApp) -> Bool {
+    func isSameApp(_ a: SideloadedApp, _ b: SideloadedApp) -> Bool {
         if let x = a.sourceBundleID, let y = b.sourceBundleID, !x.isEmpty { return x == y }
         if let x = a.bundleID.map(Self.baseBundleID), let y = b.sourceBundleID { return x == y }
         return false
@@ -386,7 +409,7 @@ final class AppModel: ObservableObject {
         }
     }
 
-    private func discard(_ app: SideloadedApp) {
+    func discard(_ app: SideloadedApp) {
         try? FileManager.default.removeItem(at: app.ipaURL)
         if let icon = app.iconURL { try? FileManager.default.removeItem(at: icon) }
     }
@@ -424,6 +447,8 @@ final class AppModel: ObservableObject {
             try await signIn(email: email, password: password)
             Credentials.save(email: email, password: password)
             appleID = email
+            accounts = Credentials.accounts
+            clearAccountData()
             loginError = nil
         } catch {
             loginError = error.localizedDescription
@@ -431,14 +456,48 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// Oublie l'identifiant actif (les autres comptes restent).
     func logout() {
-        Credentials.delete()
-        appleID = nil
+        if let email = Credentials.email { Credentials.remove(email) }
+        accounts = Credentials.accounts
+        appleID = Credentials.email
         loggedIn = false
-        append("Identifiant Apple oublié.")
+        clearAccountData()
+        append("Identifiant Apple oublié.\(appleID.map { " Compte actif : \(Self.censor($0))." } ?? "")")
     }
 
-    private func signIn(email: String, password: String) async throws {
+    func removeAccount(_ email: String) {
+        Credentials.remove(email)
+        accounts = Credentials.accounts
+        if appleID == email { appleID = Credentials.email; loggedIn = false; clearAccountData() }
+        append("Identifiant \(Self.censor(email)) oublié.")
+    }
+
+    /// Change de compte Apple : la connexion se fait au prochain envoi.
+    func switchAccount(_ email: String) {
+        guard email != Credentials.email, Credentials.password(for: email) != nil else { return }
+        Credentials.activate(email)
+        appleID = email
+        loggedIn = false
+        clearAccountData()
+        append("Compte Apple actif : \(Self.censor(email))")
+    }
+
+    private func clearAccountData() {
+        appIDs = []
+        appIDsLeft = nil
+        certificates = []
+    }
+
+    /// Prochain compte enregistré après le compte actif (pour la bascule automatique).
+    nonisolated static func nextAccount(after current: String?) -> String? {
+        let list = Credentials.accounts.filter { Credentials.password(for: $0) != nil }
+        guard list.count > 1 else { return nil }
+        let i = current.flatMap { list.firstIndex(of: $0) } ?? -1
+        return list[(i + 1) % list.count]
+    }
+
+    func signIn(email: String, password: String) async throws {
         step = "Connexion à l'identifiant Apple…"
         append("Connexion de \(Self.censor(email))…")
         try await engine.login(email: email, password: password, prompts: makePrompts())
@@ -463,7 +522,7 @@ final class AppModel: ObservableObject {
         }
     }
 
-    private func rows(_ text: String) -> [[String]] {
+    func rows(_ text: String) -> [[String]] {
         text.split(separator: "\n").map { $0.split(separator: "\t", omittingEmptySubsequences: false).map(String.init) }
     }
 
@@ -551,9 +610,65 @@ final class AppModel: ObservableObject {
         return cert
     }
 
+    /// Signe et installe (ou re-signe) une app. `account` : compte Apple à utiliser.
     @discardableResult
-    func install(_ app: SideloadedApp) async -> Bool {
+    func install(_ app: SideloadedApp, account forced: String? = nil) async -> Bool {
         if isSelf(app) { return await updateSelf(from: app) }
+        // Avec l'identifiant Apple : on re-signe avec le compte qui l'a installée
+        // (avec un autre compte, iOS y verrait une deuxième app).
+        if certificate(for: app) == nil, !isBusy, let wanted = forced ?? app.appleAccount,
+           wanted != Credentials.email, Credentials.password(for: wanted) != nil {
+            switchAccount(wanted)
+        }
+        pendingAccountSwitch = nil
+        if await installOnce(app) { return true }
+        // Plus d'identifiant d'app sur ce compte : on réessaie avec le compte choisi.
+        if let next = pendingAccountSwitch, next != Credentials.email {
+            pendingAccountSwitch = nil
+            append("Nouvel essai de « \(app.name) » avec le compte \(Self.censor(next)).")
+            return await install(app, account: next)
+        }
+        // Limite de 3 apps : on propose d'en retirer une de l'iPhone.
+        if lastError.contains("maximum number of installed apps") || lastError.contains("MaximumApps"),
+           UIApplication.shared.applicationState == .active {
+            let candidates = apps.filter { $0.id != app.id && $0.isInstalled && $0.bundleID != nil && certificate(for: $0) == nil && !isSelf($0) }
+            if !candidates.isEmpty { limitPrompt = LimitPrompt(app: app, candidates: candidates) }
+        }
+        return false
+    }
+
+    /// Apps installées avec un identifiant Apple gratuit (Sideload Local compris) : 3 au maximum.
+    var freeAppsInstalled: Int {
+        apps.filter { $0.isInstalled && certificate(for: $0) == nil && !isSelf($0) }.count + (selfCertificate == nil ? 1 : 0)
+    }
+
+    /// Retire une app de l'iPhone (son IPA reste dans Sideload Local pour la réinstaller).
+    @discardableResult
+    func removeFromDevice(_ app: SideloadedApp) async -> Bool {
+        guard let bundleID = app.bundleID else { return false }
+        let ok = await run(app.id, needsAccount: false) {
+            self.step = "Désinstallation…"
+            try await self.withTunnel { pairing, port in
+                try await self.engine.uninstall(bundleID: bundleID, pairing: pairing, ip: self.deviceIP, port: port)
+            }
+        }
+        guard ok, let i = apps.firstIndex(where: { $0.id == app.id }) else { return false }
+        apps[i].installedAt = nil
+        apps[i].onDevice = false
+        apps[i].profileExpiresAt = nil
+        if !apps[i].hasIPA { apps.remove(at: i) }
+        LibraryStore.save(apps)
+        append("« \(app.name) » retirée de l'iPhone\(app.hasIPA ? " (IPA gardée : réinstalle-la quand tu veux)" : "").")
+        return true
+    }
+
+    /// Réponse à la fenêtre « limite de 3 apps » : retire `remove` puis installe l'app voulue.
+    func freeSlot(removing remove: SideloadedApp, for prompt: LimitPrompt) async {
+        limitPrompt = nil
+        if await removeFromDevice(remove) { await install(prompt.app) }
+    }
+
+    private func installOnce(_ app: SideloadedApp) async -> Bool {
         guard app.hasIPA else {
             append("« \(app.name) » : ajoute d'abord son IPA (menu de l'app › Ajouter l'IPA) pour pouvoir la re-signer.")
             return false
@@ -590,6 +705,7 @@ final class AppModel: ObservableObject {
                 self.apps[index].installedAt = Date()
                 self.apps[index].profileExpiresAt = expires
                 self.apps[index].signer = cert?.id.uuidString ?? "apple"
+                self.apps[index].appleAccount = cert == nil ? Credentials.email : nil
                 self.apps[index].onDevice = true
                 LibraryStore.save(self.apps)
             }
@@ -809,7 +925,7 @@ final class AppModel: ObservableObject {
     }()
 
     /// Vrai si le travail a réussi. `needsAccount` : faux pour un certificat importé.
-    private func run(_ id: UUID, needsAccount: Bool = true, _ work: @escaping () async throws -> Void) async -> Bool {
+    func run(_ id: UUID, needsAccount: Bool = true, _ work: @escaping () async throws -> Void) async -> Bool {
         guard !isBusy else {
             append("Une autre opération est en cours : réessaie quand elle est finie.")
             lastError = "une autre opération est en cours"
@@ -835,9 +951,9 @@ final class AppModel: ObservableObject {
         }
     }
 
-    private var lastError = ""
+    var lastError = ""
 
-    private func ensureLoggedIn() async throws {
+    func ensureLoggedIn() async throws {
         if loggedIn { return }
         guard let stored = Credentials.email, let password = Credentials.password(for: stored) else {
             tab = 1
@@ -855,7 +971,7 @@ final class AppModel: ObservableObject {
     /// `reuse` : identifiant d'app déjà utilisé par cette app, choisi d'office s'il
     /// faut en réutiliser un (sinon la question est posée à chaque re-signature).
     /// `export` : enregistre l'IPA signée là au lieu de l'installer.
-    private func signAndInstall(_ ipa: URL, reuse: String? = nil, export: URL? = nil) async throws -> (String, String) {
+    func signAndInstall(_ ipa: URL, reuse: String? = nil, export: URL? = nil) async throws -> (String, String) {
         try await withTunnel(needed: export == nil) { pairing, port in
             try await self.engine.install(ipa: ipa, pairing: pairing, ip: self.deviceIP, port: port,
                                           prompts: self.makePrompts(reuse: reuse), exportTo: export)
@@ -863,7 +979,7 @@ final class AppModel: ObservableObject {
     }
 
     /// Signe avec un certificat importé. Retourne (identifiant, nom, expiration du profil).
-    private func signCustom(_ ipa: URL, cert: ImportedCertificate, keep: String?, export: URL? = nil) async throws -> (String, String, String) {
+    func signCustom(_ ipa: URL, cert: ImportedCertificate, keep: String?, export: URL? = nil) async throws -> (String, String, String) {
         guard let identity = CertificateStore.identity(cert) else {
             throw EngineError(message: "Certificat « \(cert.name) » introuvable : réimporte-le (Compte › Certificats importés).")
         }
@@ -875,7 +991,7 @@ final class AppModel: ObservableObject {
 
     /// Lance `work` avec le fichier d'appairage et le port Remote Pairing connu. Si le
     /// tunnel ne répond pas, le port a peut-être changé (redémarrage) : on cherche par Bonjour.
-    private func withTunnel<T>(needed: Bool = true, _ work: (Data, UInt16) async throws -> T) async throws -> T {
+    func withTunnel<T>(needed: Bool = true, _ work: (Data, UInt16) async throws -> T) async throws -> T {
         guard let pairing = PairingStore.load() else { throw EngineError(message: "Fichier d'appairage absent.") }
         saveSettings()
         let saved = UInt16(exactly: UserDefaults.standard.integer(forKey: "rpPort")) ?? 0
@@ -894,7 +1010,7 @@ final class AppModel: ObservableObject {
         }
     }
 
-    private func report(_ error: Error) {
+    func report(_ error: Error) {
         let text = error.localizedDescription
         append("Erreur : \(text)")
         if text.contains("PermissionDenied") || text.contains("not permitted") {
@@ -926,7 +1042,7 @@ final class AppModel: ObservableObject {
     // MARK: - Questions posées par le cœur
 
     /// Relie les rappels du cœur Rust (fil d'arrière-plan) à l'interface.
-    private func makePrompts(reuse: String? = nil) -> EnginePrompts {
+    func makePrompts(reuse: String? = nil) -> EnginePrompts {
         let prompts = EnginePrompts()
         prompts.progress = { [weak self] text, fraction in
             DispatchQueue.main.async {
@@ -943,13 +1059,24 @@ final class AppModel: ObservableObject {
                 DispatchQueue.main.async { self?.append("Identifiant d'app réutilisé : \(reuse)") }
                 return reuse
             }
-            return self?.ask(.appIDs, list)
+            // Bascule automatique sur un autre compte Apple qui a encore des identifiants.
+            if UserDefaults.standard.bool(forKey: "autoSwitchAccount"), let next = AppModel.nextAccount(after: Credentials.email) {
+                DispatchQueue.main.async { self?.pendingAccountSwitch = next }
+                return nil
+            }
+            let answer = self?.ask(.appIDs, list)
+            if let answer, answer.hasPrefix("account:") {
+                let email = String(answer.dropFirst("account:".count))
+                DispatchQueue.main.async { self?.pendingAccountSwitch = email }
+                return nil
+            }
+            return answer
         }
         return prompts
     }
 
     /// Appelé hors du fil principal : affiche la question et attend la réponse.
-    nonisolated private func ask(_ kind: Prompt.Kind, _ text: String) -> String? {
+    nonisolated func ask(_ kind: Prompt.Kind, _ text: String) -> String? {
         let semaphore = DispatchSemaphore(value: 0)
         var answer: String?
         DispatchQueue.main.async {
