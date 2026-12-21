@@ -95,6 +95,10 @@ Structure :
 
 ## Nouveautés
 
+### 1.6
+
+- Ajouter une IPA d'une app déjà dans la liste ouvre une fenêtre : **Remplacer** (la nouvelle version s'installe par-dessus, sous le même identifiant, données gardées), **Garder les deux** ou **Annuler**.
+
 ### 1.5
 
 - Bannière verte « Mise à jour disponible » en haut de « Mes apps ».

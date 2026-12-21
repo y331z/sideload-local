@@ -25,6 +25,17 @@ struct SideloadLocalApp: App {
             .environmentObject(model)
             .onOpenURL { url in if url.pathExtension.lowercased() == "ipa" { model.importIPA(url) } }
             .sheet(item: $model.prompt) { prompt in PromptView(prompt: prompt) }
+            .alert("Cette app est déjà dans tes apps", isPresented: Binding(get: { model.duplicate != nil && model.prompt == nil },
+                                                                           set: { _ in }),
+                   presenting: model.duplicate) { dup in
+                Button("Remplacer") { model.resolveDuplicate(.replace) }
+                Button("Garder les deux") { model.resolveDuplicate(.keepBoth) }
+                Button("Annuler", role: .cancel) { model.resolveDuplicate(.cancel) }
+            } message: { dup in
+                Text(dup.existing.installedAt != nil
+                     ? "Voulez-vous remplacer « \(dup.existing.name) » par cette autre version ? Elle sera installée par-dessus, sous le même identifiant (tes données sont gardées)."
+                     : "Voulez-vous remplacer « \(dup.existing.name) » par cette autre version ?")
+            }
             .alert("Mise à jour disponible", isPresented: Binding(get: { model.updateAlert != nil && model.prompt == nil },
                                                                  set: { if !$0 { model.updateAlert = nil } }),
                    presenting: model.updateAlert) { update in

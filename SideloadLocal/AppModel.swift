@@ -22,6 +22,14 @@ struct AppUpdate: Identifiable, Equatable {
     var size: Int64 = 0
 }
 
+struct DuplicateImport: Identifiable {
+    let id = UUID()
+    let new: SideloadedApp
+    let existing: SideloadedApp
+}
+
+enum DuplicateChoice { case replace, keepBoth, cancel }
+
 enum UpdatePhase: Equatable {
     case idle, checking, upToDate
     case available(AppUpdate)
@@ -88,6 +96,8 @@ final class AppModel: ObservableObject {
     /// Journal de la mise à jour, affiché dans l'écran Mises à jour.
     @Published private(set) var updateLog: [UpdateLogLine] = []
     @Published var showUpdates = false
+    /// IPA importée alors que la même app est déjà dans la liste.
+    @Published var duplicate: DuplicateImport?
     /// Fenêtre « Mise à jour disponible » (une fois par version).
     @Published var updateAlert: AppUpdate?
     private var lastUpdateCheck: Date?
@@ -205,10 +215,64 @@ final class AppModel: ObservableObject {
                 Task { await updateSelf(from: app) }
                 return
             }
+            // Déjà dans la liste : on demande s'il faut remplacer l'ancienne version.
+            if let existing = apps.first(where: { isSameApp($0, app) }) {
+                append("« \(app.name) » est déjà dans tes apps : remplacer ou garder les deux ?")
+                duplicate = DuplicateImport(new: app, existing: existing)
+                return
+            }
             apps.insert(app, at: 0)
             LibraryStore.save(apps)
             append("IPA ajoutée : \(app.name)")
         } catch { append("Erreur : \(error.localizedDescription)") }
+    }
+
+    /// Même app : même identifiant d'origine, ou même identifiant installé (sans le suffixe d'équipe).
+    private func isSameApp(_ a: SideloadedApp, _ b: SideloadedApp) -> Bool {
+        if let x = a.sourceBundleID, let y = b.sourceBundleID, !x.isEmpty { return x == y }
+        if let x = a.bundleID.map(Self.baseBundleID), let y = b.sourceBundleID { return x == y }
+        return false
+    }
+
+    /// Réponse à la fenêtre « déjà dans tes apps ».
+    func resolveDuplicate(_ choice: DuplicateChoice) {
+        guard let dup = duplicate else { return }
+        duplicate = nil
+        switch choice {
+        case .replace:
+            guard busyApp != dup.existing.id, let index = apps.firstIndex(where: { $0.id == dup.existing.id }) else {
+                append("Remplacement impossible pendant l'installation de cette app.")
+                discard(dup.new)
+                return
+            }
+            // On garde l'entrée (identifiant, date d'installation) et on change l'IPA.
+            var updated = apps[index]
+            try? FileManager.default.removeItem(at: updated.ipaURL)
+            if let icon = updated.iconURL { try? FileManager.default.removeItem(at: icon) }
+            updated.fileName = dup.new.fileName
+            updated.iconFile = dup.new.iconFile
+            updated.sourceBundleID = dup.new.sourceBundleID
+            updated.name = dup.new.name
+            apps[index] = updated
+            LibraryStore.save(apps)
+            append("« \(updated.name) » remplacée par la nouvelle version.")
+            // Déjà sur l'iPhone : on installe tout de suite la nouvelle version par-dessus.
+            if updated.installedAt != nil {
+                Task { await install(updated) }
+            }
+        case .keepBoth:
+            apps.insert(dup.new, at: 0)
+            LibraryStore.save(apps)
+            append("IPA ajoutée : \(dup.new.name)")
+        case .cancel:
+            discard(dup.new)
+            append("Import annulé.")
+        }
+    }
+
+    private func discard(_ app: SideloadedApp) {
+        try? FileManager.default.removeItem(at: app.ipaURL)
+        if let icon = app.iconURL { try? FileManager.default.removeItem(at: icon) }
     }
 
     func remove(_ app: SideloadedApp) {
