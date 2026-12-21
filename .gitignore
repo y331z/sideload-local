@@ -1,0 +1,12 @@
+# Fichiers d'appairage : clés privées, ne jamais publier
+*.mobiledevicepairing
+GPSLocal-iPhone*.plist
+device.plist
+
+# Compilation
+build/
+target/
+Vendor/*.a
+xcuserdata/
+*.xcworkspace/xcuserdata/
+.DS_Store

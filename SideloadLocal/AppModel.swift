@@ -1,0 +1,404 @@
+import Foundation
+import UIKit
+
+/// Question posée à l'utilisateur pendant une opération (code 2FA, certificats).
+struct Prompt: Identifiable {
+    enum Kind { case twoFactor, certificates, appIDs }
+    let id = UUID()
+    let kind: Kind
+    let text: String
+    let answer: (String?) -> Void
+}
+
+struct AppIDItem: Identifiable, Hashable {
+    let id: String
+    let bundleID: String
+    let name: String
+    let expires: String
+}
+
+struct CertificateItem: Identifiable, Hashable {
+    var id: String { serial }
+    let serial: String
+    let name: String
+    let machine: String
+    let expires: String
+    let ours: Bool
+}
+
+@MainActor
+final class AppModel: ObservableObject {
+    @Published private(set) var appIDs: [AppIDItem] = []
+    @Published private(set) var appIDsLeft: String?
+    @Published private(set) var certificates: [CertificateItem] = []
+    @Published private(set) var accountError: String?
+    @Published private(set) var accountLoading = false
+    @Published var apps: [SideloadedApp] = LibraryStore.load()
+    @Published var deviceIP: String = UserDefaults.standard.string(forKey: "ip") ?? "10.7.0.1"
+    @Published var anisetteURL: String = UserDefaults.standard.string(forKey: "anisette") ?? "https://ani.iloader.app"
+    @Published private(set) var hasPairing = PairingStore.load() != nil
+    @Published private(set) var appleID: String? = Credentials.email
+    @Published private(set) var loggedIn = false
+    @Published private(set) var busyApp: UUID?
+    @Published private(set) var step = ""
+    @Published private(set) var progress = 0.0
+    @Published var prompt: Prompt?
+    @Published var tab = 0
+    @Published private(set) var loginError: String?
+    @Published private(set) var log: [String] = []
+
+    /// Journal détaillé (cœur Rust + interface), affiché dans Réglages › Journal.
+    static var journalURL: URL { appSupport.appendingPathComponent("journal.log") }
+
+    init() {
+        sl_log_init(Self.journalURL.path)
+        let info = Bundle.main.infoDictionary
+        append("Sideload Local \(info?["CFBundleShortVersionString"] ?? "?") (\(info?["CFBundleIdentifier"] ?? "?")), iOS \(UIDevice.current.systemVersion)")
+        append("Appairage : \(hasPairing ? "présent" : "absent"), IP \(deviceIP), anisette \(anisetteURL), identifiant Apple : \(Credentials.email.map(Self.censor) ?? "aucun")")
+    }
+
+    /// « ya***@icloud.com » : le journal peut être partagé.
+    static func censor(_ email: String) -> String {
+        let parts = email.split(separator: "@", maxSplits: 1)
+        guard parts.count == 2 else { return "***" }
+        return "\(parts[0].prefix(2))***@\(parts[1])"
+    }
+
+    private lazy var engine = makeEngine()
+    private var engineAnisetteURL = ""
+
+    private func makeEngine() -> Engine {
+        engineAnisetteURL = anisetteURL
+        return Engine(dataDirectory: appSupport.appendingPathComponent("isideload", isDirectory: true), anisetteURL: anisetteURL)
+    }
+
+    /// Identifiant Apple tel qu'Apple l'attend : sans espaces, en minuscules.
+    static func normalize(_ email: String) -> String {
+        email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    }
+
+    /// Retire le suffixe d'équipe (10 caractères A-Z/0-9) ajouté à la signature.
+    static func baseBundleID(_ id: String) -> String {
+        guard let dot = id.lastIndex(of: ".") else { return id }
+        let suffix = id[id.index(after: dot)...]
+        let isTeam = suffix.count == 10 && suffix.allSatisfy { ($0.isUppercase || $0.isNumber) && $0.isASCII }
+        return isTeam ? String(id[..<dot]) : id
+    }
+
+    var isBusy: Bool { busyApp != nil }
+
+    func append(_ line: String) {
+        sl_log(line)
+        log.append("\(Date().formatted(date: .omitted, time: .standard))  \(line)")
+        if log.count > 80 { log.removeFirst(log.count - 80) }
+    }
+
+    // MARK: - Fichiers
+
+    func importPairing(_ url: URL) {
+        do {
+            try PairingStore.save(from: url)
+            UserDefaults.standard.removeObject(forKey: "rpPort")
+            hasPairing = true
+            append("Fichier d'appairage importé.")
+        } catch { append("Erreur : \(error.localizedDescription)") }
+    }
+
+    func importIPA(_ url: URL) {
+        do {
+            let app = try LibraryStore.importIPA(url)
+            apps.insert(app, at: 0)
+            LibraryStore.save(apps)
+            append("IPA ajoutée : \(app.name)")
+        } catch { append("Erreur : \(error.localizedDescription)") }
+    }
+
+    func remove(_ app: SideloadedApp) {
+        guard busyApp != app.id else { return }
+        try? FileManager.default.removeItem(at: app.ipaURL)
+        apps.removeAll { $0.id == app.id }
+        LibraryStore.save(apps)
+    }
+
+    func saveSettings() {
+        deviceIP = deviceIP.trimmingCharacters(in: .whitespacesAndNewlines)
+        anisetteURL = anisetteURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        if anisetteURL.isEmpty { anisetteURL = "https://ani.iloader.app" }
+        UserDefaults.standard.set(deviceIP, forKey: "ip")
+        UserDefaults.standard.set(anisetteURL, forKey: "anisette")
+        // Nouveau serveur anisette : nouveau moteur (et nouvelle connexion) tout de suite.
+        if anisetteURL != engineAnisetteURL, !isBusy {
+            engine = makeEngine()
+            loggedIn = false
+            append("Serveur anisette : \(anisetteURL)")
+        }
+    }
+
+    // MARK: - Compte Apple
+
+    func login(email: String, password: String) async {
+        guard !isBusy else { return }
+        let email = Self.normalize(email)
+        busyApp = UUID()
+        defer { busyApp = nil; step = "" }
+        do {
+            try await signIn(email: email, password: password)
+            Credentials.save(email: email, password: password)
+            appleID = email
+            loginError = nil
+        } catch {
+            loginError = error.localizedDescription
+            report(error)
+        }
+    }
+
+    func logout() {
+        Credentials.delete()
+        appleID = nil
+        loggedIn = false
+        append("Identifiant Apple oublié.")
+    }
+
+    private func signIn(email: String, password: String) async throws {
+        step = "Connexion à l'identifiant Apple…"
+        append("Connexion de \(Self.censor(email))…")
+        try await engine.login(email: email, password: password, prompts: makePrompts())
+        loggedIn = true
+        append("Connecté.")
+    }
+
+    // MARK: - Compte développeur (identifiants d'app, certificats)
+
+    private func account(_ what: String, _ work: () async throws -> Void) async {
+        guard !isBusy else { return }
+        busyApp = UUID()
+        accountLoading = true
+        accountError = nil
+        defer { busyApp = nil; accountLoading = false; step = "" }
+        do {
+            try await ensureLoggedIn()
+            try await work()
+        } catch {
+            accountError = error.localizedDescription
+            append("Erreur (\(what)) : \(error.localizedDescription)")
+        }
+    }
+
+    private func rows(_ text: String) -> [[String]] {
+        text.split(separator: "\n").map { $0.split(separator: "\t", omittingEmptySubsequences: false).map(String.init) }
+    }
+
+    func loadAppIDs() async {
+        await account("identifiants d'app") {
+            var items: [AppIDItem] = []
+            for r in rows(try await engine.listAppIDs()) {
+                if r.first == "restants", r.count >= 2 { appIDsLeft = r[1] }
+                else if r.count >= 4 { items.append(AppIDItem(id: r[0], bundleID: r[1], name: r[2], expires: r[3])) }
+            }
+            appIDs = items
+        }
+    }
+
+    func deleteAppID(_ item: AppIDItem) async {
+        await account("suppression d'identifiant") {
+            append("Suppression de l'identifiant \(item.bundleID)…")
+            try await engine.deleteAppID(item.id)
+            appIDs.removeAll { $0.id == item.id }
+            append("Identifiant \(item.bundleID) supprimé.")
+        }
+    }
+
+    func loadCertificates() async {
+        await account("certificats") {
+            certificates = rows(try await engine.listCertificates()).compactMap { r in
+                r.count >= 5 ? CertificateItem(serial: r[0], name: r[1], machine: r[2], expires: r[3], ours: r[4] == "1") : nil
+            }
+        }
+    }
+
+    func revoke(_ cert: CertificateItem) async {
+        await account("révocation") {
+            append("Révocation du certificat de « \(cert.machine) »…")
+            try await engine.revokeCertificate(cert.serial)
+            certificates.removeAll { $0.serial == cert.serial }
+            append("Certificat de « \(cert.machine) » révoqué.")
+        }
+    }
+
+    // MARK: - Installation
+
+    /// Signe et installe (ou re-signe) une app de la bibliothèque.
+    func install(_ app: SideloadedApp) async {
+        await run(app.id) {
+            let reuse = app.bundleID.map(Self.baseBundleID)
+            let (bundleID, name) = try await self.signAndInstall(app.ipaURL, reuse: reuse)
+            if let index = self.apps.firstIndex(where: { $0.id == app.id }) {
+                self.apps[index].bundleID = bundleID
+                if !name.isEmpty { self.apps[index].name = name }
+                self.apps[index].installedAt = Date()
+                LibraryStore.save(self.apps)
+            }
+            self.append("Installée : \(name.isEmpty ? app.name : name) (\(bundleID))")
+        }
+    }
+
+    /// Re-signe Sideload Local lui-même pour 7 jours de plus. iOS ferme l'app à la fin.
+    func refreshSelf() async {
+        await run(UUID()) {
+            let copy = FileManager.default.temporaryDirectory.appendingPathComponent("self/SideloadLocal.app")
+            try? FileManager.default.removeItem(at: copy.deletingLastPathComponent())
+            try FileManager.default.createDirectory(at: copy.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try FileManager.default.copyItem(at: Bundle.main.bundleURL, to: copy)
+            // Remet l'identifiant d'origine : la signature y rajoute l'équipe, comme la première fois.
+            // On garde l'identifiant actuel sans le suffixe d'équipe : c'est celui déjà
+            // créé sur le compte (même s'il a été emprunté à une autre app), donc pas
+            // de nouvel identifiant d'app consommé.
+            let infoURL = copy.appendingPathComponent("Info.plist")
+            guard var info = try PropertyListSerialization.propertyList(from: Data(contentsOf: infoURL), format: nil) as? [String: Any] else {
+                throw EngineError(message: "Info.plist de Sideload Local illisible.")
+            }
+            let current = info["CFBundleIdentifier"] as? String ?? ""
+            let base = Self.baseBundleID(current)
+            info["CFBundleIdentifier"] = base != current ? base : (info["SLBaseBundleIdentifier"] as? String ?? current)
+            try PropertyListSerialization.data(fromPropertyList: info, format: .binary, options: 0).write(to: infoURL)
+            self.append("Re-signature de Sideload Local (\(info["CFBundleIdentifier"] ?? "?"))… (l'app va se fermer)")
+            _ = try await self.signAndInstall(copy, reuse: base)
+        }
+    }
+
+    /// Date d'expiration du profil de Sideload Local (lue dans embedded.mobileprovision).
+    var selfExpiresAt: Date? { Self.provisioningExpiry }
+
+    private static let provisioningExpiry: Date? = {
+        guard let url = Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision"),
+              let data = try? Data(contentsOf: url),
+              let start = data.range(of: Data("<?xml".utf8)),
+              let end = data.range(of: Data("</plist>".utf8), in: start.lowerBound..<data.endIndex),
+              let plist = try? PropertyListSerialization.propertyList(from: data[start.lowerBound..<end.upperBound], format: nil) as? [String: Any]
+        else { return nil }
+        return plist["ExpirationDate"] as? Date
+    }()
+
+    private func run(_ id: UUID, _ work: @escaping () async throws -> Void) async {
+        guard !isBusy else { return }
+        guard hasPairing else { append("Importe d'abord GPSLocal-iPhone.plist (Réglages)."); return }
+        busyApp = id
+        progress = 0
+        let task = UIApplication.shared.beginBackgroundTask(withName: "install")
+        defer {
+            busyApp = nil
+            step = ""
+            UIApplication.shared.endBackgroundTask(task)
+        }
+        do {
+            try await ensureLoggedIn()
+            try await work()
+        } catch {
+            report(error)
+        }
+    }
+
+    private func ensureLoggedIn() async throws {
+        if loggedIn { return }
+        guard let stored = Credentials.email, let password = Credentials.password(for: stored) else {
+            tab = 1
+            throw EngineError(message: "Connecte-toi d'abord à ton identifiant Apple.")
+        }
+        let email = Self.normalize(stored)
+        if email != stored {
+            // Ancien enregistrement avec majuscules ou espaces : on le corrige.
+            Credentials.save(email: email, password: password)
+            appleID = email
+        }
+        try await signIn(email: email, password: password)
+    }
+
+    /// `reuse` : identifiant d'app déjà utilisé par cette app, choisi d'office s'il
+    /// faut en réutiliser un (sinon la question est posée à chaque re-signature).
+    private func signAndInstall(_ ipa: URL, reuse: String? = nil) async throws -> (String, String) {
+        guard let pairing = PairingStore.load() else { throw EngineError(message: "Fichier d'appairage absent.") }
+        saveSettings()
+        let saved = UInt16(exactly: UserDefaults.standard.integer(forKey: "rpPort")) ?? 0
+        let known = saved != 0 ? saved : PairingStore.defaultPort(pairing)
+        do {
+            return try await engine.install(ipa: ipa, pairing: pairing, ip: deviceIP, port: known, prompts: makePrompts(reuse: reuse))
+        } catch let error as EngineError where error.message.contains("Tunnel Remote Pairing") {
+            // Le port a peut-être changé (redémarrage) : on cherche par Bonjour.
+            for port in await RemotePairingDiscovery.ports() where port != known {
+                append("Essai du port \(port)…")
+                if let result = try? await engine.install(ipa: ipa, pairing: pairing, ip: deviceIP, port: port, prompts: makePrompts(reuse: reuse)) {
+                    UserDefaults.standard.set(Int(port), forKey: "rpPort")
+                    return result
+                }
+            }
+            throw error
+        }
+    }
+
+    private func report(_ error: Error) {
+        let text = error.localizedDescription
+        append("Erreur : \(text)")
+        if text.contains("PermissionDenied") || text.contains("not permitted") {
+            append("→ Autorise Sideload Local dans Réglages › Confidentialité et sécurité › Réseau local.")
+        } else if text.contains("Tunnel Remote Pairing") {
+            append("→ Vérifie que LocalDevVPN est connecté (adresse 10.7.0.1) et que le fichier d'appairage est le dernier créé.")
+        } else if text.contains("anisette") || text.contains("provision") {
+            append("→ Le serveur anisette est injoignable : un profil DNS, un bloqueur ou un contrôle parental le bloque peut-être. Essaie un autre serveur dans Réglages (ex. https://ani.sidestore.io) ou désactive le filtre.")
+        } else if text.contains("Vérification de l'appairage") {
+            append("→ L'iPhone ne fait plus confiance à ce fichier d'appairage (réinitialisation, mise à jour, autre ordinateur). Branche l'iPhone, touche « Se fier », refais GPSLocal-iPhone.plist avec gpslocal-pair puis importe-le dans Réglages.")
+        } else if text.contains("-20970") || text.contains("-22406") {
+            append("→ Apple refuse l'identifiant ou le mot de passe. Vérifie le mot de passe (pas un mot de passe d'app) et l'adresse e-mail complète.")
+            loggedIn = false
+        } else if text.contains("Connexion à l'identifiant Apple") {
+            append("→ Vérifie l'identifiant et le mot de passe dans l'onglet Compte.")
+            loggedIn = false
+        } else if text.contains("maximum number of installed apps") {
+            append("→ Compte gratuit : 3 apps installées au maximum sur l'iPhone. Supprime de l'écran d'accueil une app installée avec ce compte, puis réessaie.")
+        } else if text.contains("identifiant d'app disponible") {
+            append("→ Supprime une app de Sideload Local dont tu n'as plus besoin et réinstalle à la place, ou attends la date indiquée.")
+        } else if text.contains("Session développeur") {
+            loggedIn = false // la session a peut-être expiré : nouvelle connexion au prochain essai
+        }
+    }
+
+    // MARK: - Questions posées par le cœur
+
+    /// Relie les rappels du cœur Rust (fil d'arrière-plan) à l'interface.
+    private func makePrompts(reuse: String? = nil) -> EnginePrompts {
+        let prompts = EnginePrompts()
+        prompts.progress = { [weak self] text, fraction in
+            DispatchQueue.main.async {
+                if self?.step != text { self?.append("Étape : \(text)") }
+                self?.step = text
+                self?.progress = fraction
+            }
+        }
+        prompts.twoFactor = { [weak self] info in self?.ask(.twoFactor, info) }
+        prompts.certificates = { [weak self] list in self?.ask(.certificates, list) }
+        prompts.appIDs = { [weak self] list in
+            // L'app utilise déjà un identifiant de la liste : on le reprend sans demander.
+            if let reuse, list.split(separator: "\n").contains(where: { $0.split(separator: "\t").first.map(String.init) == reuse }) {
+                DispatchQueue.main.async { self?.append("Identifiant d'app réutilisé : \(reuse)") }
+                return reuse
+            }
+            return self?.ask(.appIDs, list)
+        }
+        return prompts
+    }
+
+    /// Appelé hors du fil principal : affiche la question et attend la réponse.
+    nonisolated private func ask(_ kind: Prompt.Kind, _ text: String) -> String? {
+        let semaphore = DispatchSemaphore(value: 0)
+        var answer: String?
+        DispatchQueue.main.async {
+            self.append("Question affichée : \(kind)")
+            self.prompt = Prompt(kind: kind, text: text) { value in
+                DispatchQueue.main.async { self.append(value == nil ? "Réponse : annulé" : "Réponse donnée") }
+                answer = value
+                semaphore.signal()
+            }
+        }
+        semaphore.wait()
+        return answer
+    }
+}

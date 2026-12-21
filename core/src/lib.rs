@@ -1,0 +1,558 @@
+//! Cœur de Sideload Local.
+//!
+//! - tunnel Remote Pairing vers l'iPhone (même fichier d'appairage que GPS Local) ;
+//! - connexion à l'identifiant Apple, certificat et profils (isideload) ;
+//! - signature de l'IPA, puis installation par AFC + installation_proxy à
+//!   travers RSD (seul chemin accepté par le réseau depuis iOS 27).
+
+pub mod ffi;
+pub mod journal;
+
+use tracing::{info, warn};
+
+use std::{net::SocketAddr, path::PathBuf, time::Duration};
+
+use idevice::{
+    installation_proxy::InstallationProxyClient,
+    remote_pairing::{RemotePairingClient, RpPairingFile, RpPairingSocket, connect_tls_psk_tunnel_native},
+    rsd::RsdHandshake,
+    tcp::handle::AdapterHandle,
+    RsdService,
+};
+use isideload::{
+    anisette::remote_v3::RemoteV3AnisetteProvider,
+    auth::apple_account::AppleAccount,
+    dev::{app_ids::AppIdsApi, certificates::CertificatesApi, developer_session::DeveloperSession, devices::DevicesApi, teams::{DeveloperTeam, TeamsApi}},
+    sideload::{
+        SideloaderBuilder, TeamSelection,
+        builder::{ExtensionsBehavior, ExtensionsBehaviorSelection, MaxCertsBehavior},
+    },
+    util::{
+        callbacks::{ExtensionsBehaviorCallbackBox, MaxCertsCallbackBox, TwoFactorCallback},
+        fs_storage::FsStorage,
+    },
+};
+
+pub use isideload::auth::apple_account::{TwoFactorCallbackParams, TwoFactorCallbackResponse};
+pub use isideload::dev::certificates::DevelopmentCertificate;
+
+/// Nom d'hôte de l'appairage Remote Pairing, partagé avec GPS Local.
+pub const PAIRING_HOST: &str = "GPSLocal";
+/// Nom de « machine » affiché sur le certificat dans le compte Apple.
+pub const MACHINE_NAME: &str = "Sideload Local";
+pub const DEFAULT_ANISETTE_URL: &str = "https://ani.iloader.app";
+
+pub type Result<T> = std::result::Result<T, String>;
+
+fn err(step: &str, e: impl std::fmt::Display) -> String {
+    let message = format!("{step} : {e}");
+    warn!("ÉCHEC {message}");
+    message
+}
+
+/// Contenu de GPSLocal-iPhone.plist (créé par gpslocal-pair).
+#[derive(Clone)]
+pub struct DevicePairing {
+    pub remote_pairing: Vec<u8>,
+    pub udid: String,
+    pub port: u16,
+}
+
+impl DevicePairing {
+    pub fn parse(bytes: &[u8]) -> Result<Self> {
+        let value: plist::Value = plist::from_bytes(bytes).map_err(|e| err("Fichier d'appairage illisible", e))?;
+        let dict = value.as_dictionary().ok_or("Le fichier d'appairage n'est pas un dictionnaire")?;
+        if dict.get("Format").and_then(|v| v.as_string()) != Some("GPSLocal/1") {
+            return Err("Ce n'est pas un fichier GPSLocal-iPhone.plist (créé par gpslocal-pair)".into());
+        }
+        let remote_pairing = dict.get("RemotePairing").and_then(|v| v.as_data()).ok_or("RemotePairing manquant")?.to_vec();
+        let udid = dict.get("UDID").and_then(|v| v.as_string()).ok_or("UDID manquant")?.to_string();
+        let port = dict
+            .get("RemotePairingPort")
+            .and_then(|v| v.as_unsigned_integer())
+            .and_then(|p| u16::try_from(p).ok())
+            .unwrap_or(49152);
+        Ok(Self { remote_pairing, udid, port })
+    }
+}
+
+/// Tunnel ouvert vers l'iPhone (pile TCP logicielle + handshake RSD).
+pub struct Tunnel {
+    pub adapter: AdapterHandle,
+    pub handshake: RsdHandshake,
+}
+
+/// Ouvre le tunnel Remote Pairing (TLS-PSK) vers `addr` (10.7.0.1:49152 via LocalDevVPN).
+pub async fn open_tunnel(addr: SocketAddr, remote_pairing: &[u8]) -> Result<Tunnel> {
+    info!("Tunnel : connexion à {addr}");
+    let mut pairing = RpPairingFile::from_bytes(remote_pairing).map_err(|e| err("Lecture de l'appairage", e))?;
+    let stream = tokio::time::timeout(Duration::from_secs(8), tokio::net::TcpStream::connect(addr))
+        .await
+        .map_err(|_| format!("Tunnel Remote Pairing ({addr}) : délai dépassé"))?
+        .map_err(|e| err(&format!("Tunnel Remote Pairing ({addr})"), e))?;
+    info!("Tunnel : TCP connecté, vérification de l'appairage");
+    let mut rpc = RemotePairingClient::new(RpPairingSocket::new(stream), PAIRING_HOST);
+    rpc.connect(&mut pairing, async || "000000".to_string())
+        .await
+        .map_err(|e| {
+            err(
+                "Vérification de l'appairage",
+                format!("{e} (l'iPhone ne reconnaît plus ce fichier : refais-le avec gpslocal-pair après avoir touché « Se fier » sur l'iPhone)"),
+            )
+        })?;
+
+    info!("Tunnel : appairage accepté");
+    let mut tunnel_addr = addr;
+    tunnel_addr.set_port(rpc.create_tcp_listener().await.map_err(|e| err("Ouverture du tunnel", e))?);
+    let tunnel_stream = tokio::time::timeout(Duration::from_secs(8), tokio::net::TcpStream::connect(tunnel_addr))
+        .await
+        .map_err(|_| "Tunnel TLS : délai dépassé".to_string())?
+        .map_err(|e| err("Tunnel TLS", e))?;
+    let tunnel = connect_tls_psk_tunnel_native(tunnel_stream, rpc.encryption_key())
+        .await
+        .map_err(|e| err("Tunnel TLS-PSK", e))?;
+
+    info!("Tunnel : TLS-PSK établi (client {}, iPhone {}, RSD {})", tunnel.info.client_address, tunnel.info.server_address, tunnel.info.server_rsd_port);
+    let client_ip = tunnel.info.client_address.parse().map_err(|e| err("Adresse du tunnel", e))?;
+    let server_ip = tunnel.info.server_address.parse().map_err(|e| err("Adresse du tunnel", e))?;
+    let mtu = tunnel.info.mtu as usize;
+    let rsd_port = tunnel.info.server_rsd_port;
+    let mut adapter = idevice::tcp::adapter::Adapter::new(Box::new(tunnel.into_inner()), client_ip, server_ip);
+    adapter.set_mss(mtu.clamp(1280, 8192) - 60);
+    let mut adapter = adapter.to_async_handle();
+    let rsd = adapter.connect(rsd_port).await.map_err(|e| err("Connexion RSD", e))?;
+    let handshake = RsdHandshake::new(rsd).await.map_err(|e| err("Handshake RSD", e))?;
+    info!("Tunnel : prêt ({} services RSD)", handshake.services.len());
+    Ok(Tunnel { adapter, handshake })
+}
+
+impl Tunnel {
+    /// Apps installées par l'utilisateur : (bundle id, nom).
+    pub async fn user_apps(&mut self) -> Result<Vec<(String, String)>> {
+        let mut proxy = InstallationProxyClient::connect_rsd(&mut self.adapter, &mut self.handshake)
+            .await
+            .map_err(|e| err("Service d'installation", e))?;
+        let apps = proxy.get_apps(Some("User"), None).await.map_err(|e| err("Liste des apps", e))?;
+        let mut list: Vec<(String, String)> = apps
+            .into_iter()
+            .map(|(id, info)| {
+                let name = info
+                    .as_dictionary()
+                    .and_then(|d| d.get("CFBundleDisplayName").or_else(|| d.get("CFBundleName")))
+                    .and_then(|v| v.as_string())
+                    .unwrap_or("")
+                    .to_string();
+                (id, name)
+            })
+            .collect();
+        list.sort();
+        Ok(list)
+    }
+}
+
+/// Identifiant d'app déjà créé sur le compte (proposé quand il n'en reste plus).
+pub struct AppIdChoice {
+    /// Identifiant sans le suffixe d'équipe (à mettre comme CFBundleIdentifier).
+    pub bundle_id: String,
+    pub name: String,
+    /// Date (AAAA-MM-JJ) à laquelle Apple libère cet emplacement.
+    pub expires: String,
+}
+
+/// Identifiant d'app du compte (menu de gestion).
+pub struct AppIdInfo {
+    /// Identifiant interne Apple, pour la suppression.
+    pub id: String,
+    pub bundle_id: String,
+    pub name: String,
+    pub expires: String,
+}
+
+/// Certificat de développement du compte (menu de gestion).
+pub struct CertificateInfo {
+    pub serial: String,
+    pub name: String,
+    pub machine: String,
+    pub expires: String,
+    /// Créé par Sideload Local (révoqué = recréé à la prochaine installation).
+    pub ours: bool,
+}
+
+fn day(d: &Option<plist::Date>) -> String {
+    d.as_ref().map(|d| d.to_xml_format().chars().take(10).collect()).unwrap_or_default()
+}
+
+/// Identifiant Apple sans espaces et en minuscules.
+pub fn normalize_apple_id(email: &str) -> String {
+    email.trim().to_lowercase()
+}
+
+/// Résultat d'une installation.
+pub struct InstalledApp {
+    pub bundle_id: String,
+    pub name: String,
+}
+
+/// Session : compte Apple connecté + dossier de données (certificat, anisette).
+pub struct Engine {
+    data_dir: PathBuf,
+    anisette_url: String,
+    account: Option<(String, AppleAccount)>,
+}
+
+impl Engine {
+    pub fn new(data_dir: PathBuf, anisette_url: Option<String>) -> Self {
+        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = isideload::init();
+        let _ = std::fs::create_dir_all(&data_dir);
+        Self { data_dir, anisette_url: anisette_url.unwrap_or_else(|| DEFAULT_ANISETTE_URL.into()), account: None }
+    }
+
+    fn storage(&self) -> Box<FsStorage> {
+        Box::new(FsStorage::new(self.data_dir.clone()))
+    }
+
+    pub fn is_logged_in(&self) -> bool {
+        self.account.is_some()
+    }
+
+    /// Connexion à l'identifiant Apple (le mot de passe n'est jamais stocké ici).
+    pub async fn login(&mut self, email: &str, password: &str, two_factor: impl TwoFactorCallback) -> Result<()> {
+        // Apple vérifie le mot de passe avec l'identifiant tel quel (SRP) : une majuscule
+        // ou une espace en trop donne « mot de passe incorrect » (-22406).
+        let email = normalize_apple_id(email);
+        let email = email.as_str();
+        info!("Connexion Apple : serveur anisette {}", self.anisette_url);
+        let anisette = RemoteV3AnisetteProvider::default_provider()
+            .map_err(|e| err("Anisette", e))?
+            .set_url(&self.anisette_url)
+            .set_storage(self.storage());
+        let account = AppleAccount::builder(email)
+            .anisette_provider(anisette)
+            .login(password, two_factor)
+            .await
+            .map_err(|e| err("Connexion à l'identifiant Apple", format!("{e:?}")))?;
+        info!("Connexion Apple : réussie");
+        self.account = Some((email.to_string(), account));
+        Ok(())
+    }
+
+    async fn session(&mut self) -> Result<(DeveloperSession, DeveloperTeam)> {
+        let (_, account) = self.account.as_mut().ok_or("Connecte-toi d'abord à ton identifiant Apple")?;
+        let mut session = DeveloperSession::from_account(account).await.map_err(|e| err("Session développeur", format!("{e:?}")))?;
+        let teams = session.list_teams().await.map_err(|e| err("Équipes", format!("{e:?}")))?;
+        let team = teams.into_iter().next().ok_or("Aucune équipe sur ce compte Apple")?;
+        Ok((session, team))
+    }
+
+    /// Identifiants d'app du compte, et combien il en reste cette semaine.
+    pub async fn app_ids(&mut self) -> Result<(Vec<AppIdInfo>, Option<i64>)> {
+        let (mut session, team) = self.session().await?;
+        let list = session.list_app_ids(&team, None).await.map_err(|e| err("Identifiants d'app", format!("{e:?}")))?;
+        let suffix = format!(".{}", team.team_id);
+        let mut ids: Vec<AppIdInfo> = list
+            .app_ids
+            .iter()
+            .map(|a| AppIdInfo {
+                id: a.app_id_id.clone(),
+                bundle_id: a.identifier.strip_suffix(&suffix).unwrap_or(&a.identifier).to_string(),
+                name: a.name.clone(),
+                expires: day(&a.expiration_date),
+            })
+            .collect();
+        ids.sort_by(|a, b| a.expires.cmp(&b.expires));
+        info!("{} identifiant(s) d'app, restants : {:?}", ids.len(), list.available_quantity);
+        Ok((ids, list.available_quantity))
+    }
+
+    pub async fn delete_app_id(&mut self, id: &str) -> Result<()> {
+        let (mut session, team) = self.session().await?;
+        session.delete_app_id(&team, id, None).await.map_err(|e| err("Suppression de l'identifiant", format!("{e:?}")))?;
+        info!("Identifiant d'app {id} supprimé");
+        Ok(())
+    }
+
+    pub async fn certificates(&mut self) -> Result<Vec<CertificateInfo>> {
+        let (mut session, team) = self.session().await?;
+        let certs = session.list_ios_certs(&team).await.map_err(|e| err("Certificats", format!("{e:?}")))?;
+        info!("{} certificat(s)", certs.len());
+        Ok(certs
+            .into_iter()
+            .filter_map(|c| {
+                let machine = c.machine_name.clone().unwrap_or_default();
+                Some(CertificateInfo {
+                    serial: c.serial_number.clone()?,
+                    name: c.name.clone().unwrap_or_default(),
+                    ours: machine == MACHINE_NAME,
+                    machine,
+                    expires: day(&c.expiration_date),
+                })
+            })
+            .collect())
+    }
+
+    pub async fn revoke_certificate(&mut self, serial: &str) -> Result<()> {
+        let (mut session, team) = self.session().await?;
+        session
+            .revoke_development_cert(&team, serial, None)
+            .await
+            .map_err(|e| err("Révocation du certificat", format!("{e:?}")))?;
+        info!("Certificat {serial} révoqué");
+        Ok(())
+    }
+
+    /// Signe l'IPA avec l'identifiant Apple puis l'installe à travers le tunnel.
+    pub async fn sign_and_install(
+        &mut self,
+        tunnel: &mut Tunnel,
+        pairing: &DevicePairing,
+        ipa: PathBuf,
+        progress: impl Fn(&str, f64) + Send + Sync,
+        max_certs: MaxCertsCallbackBox,
+        choose_app_id: impl Fn(&[AppIdChoice]) -> Option<String>,
+    ) -> Result<InstalledApp> {
+        let work = self.data_dir.join("rebundled");
+        let result = self.sign_and_install_inner(tunnel, pairing, ipa, progress, max_certs, choose_app_id).await;
+        // Copie de travail (IPA extraite), qu'il y ait réussi ou échec.
+        let _ = std::fs::remove_dir_all(work);
+        result
+    }
+
+    async fn sign_and_install_inner(
+        &mut self,
+        tunnel: &mut Tunnel,
+        pairing: &DevicePairing,
+        ipa: PathBuf,
+        progress: impl Fn(&str, f64) + Send + Sync,
+        max_certs: MaxCertsCallbackBox,
+        choose_app_id: impl Fn(&[AppIdChoice]) -> Option<String>,
+    ) -> Result<InstalledApp> {
+        let storage = self.storage();
+        let (email, account) = self.account.as_mut().ok_or("Connecte-toi d'abord à ton identifiant Apple")?;
+
+        progress("Connexion au compte développeur…", 0.02);
+        let mut session = DeveloperSession::from_account(account).await.map_err(|e| err("Session développeur", format!("{e:?}")))?;
+        let teams = session.list_teams().await.map_err(|e| err("Équipes", format!("{e:?}")))?;
+        info!("{} équipe(s) sur le compte", teams.len());
+        let team = teams.into_iter().next().ok_or("Aucune équipe sur ce compte Apple")?;
+        info!("Équipe {} ({})", team.team_id, team.name.clone().unwrap_or_default());
+
+        progress("Enregistrement de l'iPhone…", 0.05);
+        session
+            .ensure_device_registered(&team, "iPhone (Sideload Local)", &pairing.udid, None)
+            .await
+            .map_err(|e| err("Enregistrement de l'iPhone", format!("{e:?}")))?;
+
+        // Compte gratuit : 10 identifiants d'app par semaine. S'il n'en reste plus et que
+        // l'app n'en a pas déjà un, on propose d'en réutiliser un existant.
+        let mut ipa = ipa;
+        if let Some(main_id) = ipa_bundle_id(&ipa) {
+            let ids = session.list_app_ids(&team, None).await.map_err(|e| err("Identifiants d'app", format!("{e:?}")))?;
+            let suffix = format!(".{}", team.team_id);
+            let wanted = format!("{main_id}{suffix}");
+            let exists = ids.app_ids.iter().any(|a| a.identifier == wanted);
+            info!("App {main_id} : identifiant déjà créé = {exists}, identifiants restants = {:?}", ids.available_quantity);
+            if !exists && ids.available_quantity.is_some_and(|n| n <= 0) {
+                let mut choices: Vec<AppIdChoice> = ids
+                    .app_ids
+                    .iter()
+                    .filter_map(|a| {
+                        Some(AppIdChoice {
+                            bundle_id: a.identifier.strip_suffix(&suffix)?.to_string(),
+                            name: a.name.clone(),
+                            expires: day(&a.expiration_date),
+                        })
+                    })
+                    .collect();
+                choices.sort_by(|a, b| a.expires.cmp(&b.expires));
+                let first_free = choices.first().map(|c| c.expires.clone()).unwrap_or_default();
+                let Some(pick) = choose_app_id(&choices) else {
+                    return Err(format!(
+                        "Plus d'identifiant d'app disponible (10 par semaine avec un compte gratuit). Prochain disponible le {first_free}, ou réutilise un identifiant existant."
+                    ));
+                };
+                progress("Préparation…", 0.08);
+                ipa = prepare_app(&ipa, &self.data_dir, Some(&pick))?;
+            }
+        }
+        // L'app Apple Watch intégrée (Spotify, etc.) est refusée par iOS une fois
+        // l'identifiant changé, et un compte gratuit ne peut pas la signer : on la retire.
+        if has_watch_app(&ipa) {
+            info!("App Apple Watch intégrée : retirée avant la signature");
+            progress("Préparation…", 0.08);
+            ipa = prepare_app(&ipa, &self.data_dir, None)?;
+        }
+
+        let mut sideloader = SideloaderBuilder::<MaxCertsCallbackBox, ExtensionsBehaviorCallbackBox>::new(session, email.clone())
+            .team_selection(TeamSelection::First)
+            .max_certs_behavior(MaxCertsBehavior::Prompt(max_certs))
+            .extensions_behavior(ExtensionsBehaviorSelection::Fixed(ExtensionsBehavior::ReuseMain))
+            .storage(storage)
+            .machine_name(MACHINE_NAME.to_string())
+            .delete_app_after_install(false)
+            .build();
+
+        progress("Signature…", 0.1);
+        let sign_progress = |f: f32| {
+            progress("Signature…", 0.1 + 0.3 * f as f64);
+            std::future::ready(())
+        };
+        let (signed, _) = sideloader
+            .sign_app(ipa, Some(team), false, Some(sign_progress), None, Some(&pairing.udid))
+            .await
+            .map_err(|e| err("Signature", format!("{e:?}")))?;
+
+        let (bundle_id, name) = read_bundle_info(&signed);
+        info!("Signée : {bundle_id} ({name})");
+        progress("Envoi vers l'iPhone…", 0.4);
+        isideload::sideload::install::install_app_rsd(&mut tunnel.adapter, &mut tunnel.handshake, &signed, |p| {
+            progress(if p < 70 { "Envoi vers l'iPhone…" } else { "Installation…" }, 0.4 + 0.6 * (p as f64 / 100.0));
+        })
+        .await
+        .map_err(|e| err("Installation", format!("{e:?}")))?;
+        let _ = std::fs::remove_dir_all(&signed);
+        info!("Installée : {bundle_id}");
+        progress("Installée", 1.0);
+        Ok(InstalledApp { bundle_id, name })
+    }
+}
+
+fn read_bundle_info(app: &std::path::Path) -> (String, String) {
+    let info: Option<plist::Dictionary> = plist::from_file(app.join("Info.plist")).ok();
+    let get = |k: &str| info.as_ref().and_then(|d| d.get(k)).and_then(|v| v.as_string()).map(str::to_string);
+    (
+        get("CFBundleIdentifier").unwrap_or_default(),
+        get("CFBundleDisplayName").or_else(|| get("CFBundleName")).unwrap_or_default(),
+    )
+}
+
+/// CFBundleIdentifier de l'app principale d'une IPA (ou d'un dossier .app).
+fn ipa_bundle_id(path: &std::path::Path) -> Option<String> {
+    if path.is_dir() {
+        return Some(read_bundle_info(path).0).filter(|id| !id.is_empty());
+    }
+    let mut zip = zip::ZipArchive::new(std::fs::File::open(path).ok()?).ok()?;
+    let name = zip
+        .file_names()
+        .filter_map(|n| n.ok().map(|n| n.to_string()))
+        .find(|n| n.starts_with("Payload/") && n.ends_with(".app/Info.plist") && n.matches('/').count() == 2)?;
+    let mut bytes = Vec::new();
+    std::io::Read::read_to_end(&mut zip.by_name(&name).ok()?, &mut bytes).ok()?;
+    let dict: plist::Dictionary = plist::from_bytes(&bytes).ok()?;
+    dict.get("CFBundleIdentifier")?.as_string().map(str::to_string)
+}
+
+/// Vrai si l'IPA (ou le dossier .app) contient une app Apple Watch.
+fn has_watch_app(path: &std::path::Path) -> bool {
+    if path.is_dir() {
+        return path.join("Watch").is_dir();
+    }
+    let Ok(file) = std::fs::File::open(path) else { return false };
+    let Ok(zip) = zip::ZipArchive::new(file) else { return false };
+    zip.file_names().filter_map(|n| n.ok()).any(|n| {
+        let mut parts = n.split('/');
+        parts.next() == Some("Payload") && parts.next().is_some_and(|a| a.ends_with(".app")) && parts.next() == Some("Watch")
+    })
+}
+
+/// Extrait l'app (si besoin), retire l'app Apple Watch et, si demandé, remplace
+/// l'identifiant (et le préfixe de ses extensions).
+fn prepare_app(path: &std::path::Path, data_dir: &std::path::Path, new_id: Option<&str>) -> Result<PathBuf> {
+    // Déjà extraite par un appel précédent : on travaille sur place.
+    let work = data_dir.join("rebundled");
+    if path.starts_with(&work) {
+        let _ = std::fs::remove_dir_all(path.join("Watch"));
+        return Ok(path.to_path_buf());
+    }
+    let _ = std::fs::remove_dir_all(&work);
+    std::fs::create_dir_all(&work).map_err(|e| err("Préparation", e))?;
+    let app = if path.is_dir() {
+        let dest = work.join(path.file_name().unwrap_or_default());
+        copy_dir(path, &dest).map_err(|e| err("Préparation", e))?;
+        dest
+    } else {
+        let file = std::fs::File::open(path).map_err(|e| err("Ouverture de l'IPA", e))?;
+        zip::ZipArchive::new(file).and_then(|mut z| z.extract(&work)).map_err(|e| err("Extraction de l'IPA", e))?;
+        std::fs::read_dir(work.join("Payload"))
+            .map_err(|e| err("IPA", e))?
+            .filter_map(|e| e.ok().map(|e| e.path()))
+            .find(|p| p.extension().is_some_and(|x| x == "app"))
+            .ok_or("Pas de dossier .app dans l'IPA")?
+    };
+    let _ = std::fs::remove_dir_all(app.join("Watch"));
+    let Some(new_id) = new_id else { return Ok(app) };
+    let old_id = read_bundle_info(&app).0;
+    let mut stack = vec![app.clone()];
+    while let Some(dir) = stack.pop() {
+        let info = dir.join("Info.plist");
+        if let Ok(mut dict) = plist::from_file::<_, plist::Dictionary>(&info) {
+            if let Some(id) = dict.get("CFBundleIdentifier").and_then(|v| v.as_string()).map(str::to_string) {
+                if let Some(rest) = id.strip_prefix(&old_id) {
+                    dict.insert("CFBundleIdentifier".into(), format!("{new_id}{rest}").into());
+                    plist::to_file_binary(&info, &dict).map_err(|e| err("Info.plist", e))?;
+                }
+            }
+        }
+        for sub in ["PlugIns", "Extensions"] {
+            if let Ok(entries) = std::fs::read_dir(dir.join(sub)) {
+                stack.extend(entries.filter_map(|e| e.ok().map(|e| e.path())).filter(|p| p.is_dir()));
+            }
+        }
+    }
+    Ok(app)
+}
+
+fn copy_dir(from: &std::path::Path, to: &std::path::Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(to)?;
+    for entry in std::fs::read_dir(from)? {
+        let entry = entry?;
+        let target = to.join(entry.file_name());
+        if entry.file_type()?.is_dir() {
+            copy_dir(&entry.path(), &target)?;
+        } else {
+            std::fs::copy(entry.path(), target)?;
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write;
+
+    #[test]
+    fn retire_app_watch() {
+        let dir = std::env::temp_dir().join(format!("sl-watch-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let ipa = dir.join("t.ipa");
+        let mut z = zip::ZipWriter::new(std::fs::File::create(&ipa).unwrap());
+        let info = |id: &str| {
+            let mut d = plist::Dictionary::new();
+            d.insert("CFBundleIdentifier".into(), id.into());
+            let mut v = Vec::new();
+            plist::to_writer_xml(&mut v, &d).unwrap();
+            v
+        };
+        let o = zip::write::SimpleFileOptions::default();
+        z.start_file("Payload/T.app/Info.plist", o).unwrap();
+        z.write_all(&info("com.test.app")).unwrap();
+        z.start_file("Payload/T.app/Watch/W.app/Info.plist", o).unwrap();
+        z.write_all(&info("com.test.app.watchkitapp")).unwrap();
+        z.start_file("Payload/T.app/PlugIns/E.appex/Info.plist", o).unwrap();
+        z.write_all(&info("com.test.app.widget")).unwrap();
+        z.finish().unwrap();
+
+        assert!(has_watch_app(&ipa));
+        assert_eq!(ipa_bundle_id(&ipa).as_deref(), Some("com.test.app"));
+        let app = prepare_app(&ipa, &dir, Some("com.autre.id")).unwrap();
+        assert!(!app.join("Watch").exists());
+        assert!(!has_watch_app(&app));
+        assert_eq!(read_bundle_info(&app).0, "com.autre.id");
+        assert_eq!(read_bundle_info(&app.join("PlugIns/E.appex")).0, "com.autre.id.widget");
+        let again = prepare_app(&app, &dir, None).unwrap();
+        assert_eq!(again, app);
+        assert_eq!(normalize_apple_id("  Prenom.Nom@iCloud.com \n"), "prenom.nom@icloud.com");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+}
