@@ -1211,12 +1211,12 @@ final class AppModel: ObservableObject {
 
     // MARK: - Mises à jour depuis GitHub
 
-    static var currentVersion: String {
+    nonisolated static var currentVersion: String {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
     }
 
     /// Dépôt GitHub (« propriétaire/nom ») : mises à jour et crédits. Dans Info.plist.
-    static var repository: String {
+    nonisolated static var repository: String {
         Bundle.main.object(forInfoDictionaryKey: "SLUpdateRepository") as? String ?? ""
     }
 
