@@ -31,6 +31,7 @@ struct SideloadLocalApp: App {
             .tint((AccentChoice(rawValue: accent) ?? .violet).color)
             .preferredColorScheme(theme == "light" ? .light : theme == "dark" ? .dark : nil)
             .transaction { if reduceAnimations { $0.animation = nil } }
+            .sheet(item: $model.linkFlow) { flow in LinkFlowView(flow: flow).environmentObject(model) }
             .sheet(item: $model.limitPrompt) { prompt in LimitPromptView(prompt: prompt).environmentObject(model) }
             .alert("Sideload Local", isPresented: Binding(get: { model.linkMessage != nil && model.prompt == nil },
                                                           set: { if !$0 { model.linkMessage = nil } })) {
@@ -203,11 +204,11 @@ struct AppsView: View {
                 Button("Ajouter") {
                     let text = link
                     link = ""
-                    Task { await model.addFromLink(text) }
+                    model.startLink(text)
                 }
                 Button("Annuler", role: .cancel) { link = "" }
             } message: {
-                Text("Lien d'un dépôt GitHub (la dernière .ipa est installée et ses mises à jour suivies), lien direct vers une .ipa, ou source AltStore.")
+                Text("Lien d'un dépôt GitHub, lien direct vers une .ipa, ou source AltStore.")
             }
             .fileImporter(isPresented: $showingImporter, allowedContentTypes: importingFolder ? [.folder] : [.ipa, .zip, .data]) { result in
                 guard case let .success(url) = result else { return }

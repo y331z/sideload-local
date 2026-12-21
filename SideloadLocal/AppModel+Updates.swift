@@ -204,95 +204,172 @@ extension AppModel {
 
     // MARK: - Ajouter depuis un lien ou une source
 
-    /// « Ajouter depuis un lien » : dépôt GitHub, lien direct vers une .ipa, ou source AltStore.
-    func addFromLink(_ text: String) async {
+    /// « Ajouter depuis un lien » : barre de progression (au moins 1,2 s, le temps que le
+    /// clavier se range), puis aperçu de l'app ou de la source. Rien n'est installé.
+    func startLink(_ text: String) {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let url = URL(string: t), url.scheme?.hasPrefix("http") == true || UpdateSource.parse(t) != nil else {
-            linkMessage = "Lien invalide. Colle un lien GitHub, un lien vers une .ipa ou une source AltStore."
-            return
+        guard !t.isEmpty else { return }
+        runLinkFlow(title: String(localized: "Lecture du lien…")) { model in
+            try await model.prepareLink(t)
         }
-        // Lien direct vers une IPA.
+    }
+
+    /// « Obtenir » dans une source AltStore : même aperçu, sans installer.
+    func startCatalogApp(_ catalogApp: SourceClient.CatalogApp, sourceURL: String) {
+        guard let version = catalogApp.versions.first else { linkMessage = String(localized: "Aucune version téléchargeable."); return }
+        runLinkFlow(title: String(localized: "Téléchargement de \(catalogApp.name)…")) { model in
+            try await model.downloadPreview(version, developer: catalogApp.developer, remoteIcon: catalogApp.iconURL,
+                                            source: UpdateSource(kind: .altstore, location: sourceURL))
+        }
+    }
+
+    private func runLinkFlow(title: String, _ work: @escaping (AppModel) async throws -> LinkFlow) {
+        guard !isBusy, linkTask == nil else { linkMessage = String(localized: "Une autre opération est en cours."); return }
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        linkProgress = 0
+        downloadFraction = nil
+        linkFlow = .loading(title)
+        linkTask = Task { [weak self] in
+            guard let self else { return }
+            let start = Date()
+            // Fausse progression : 1,2 s au moins ; pendant un téléchargement, la vraie prend le relais.
+            let ticker = Task { @MainActor [weak self] in
+                while !Task.isCancelled, let self {
+                    let fake = min(1, Date().timeIntervalSince(start) / 1.2)
+                    if let real = self.downloadFraction {
+                        self.linkProgress = max(min(fake, 0.3), 0.3 + 0.7 * real)
+                    } else {
+                        self.linkProgress = fake
+                    }
+                    try? await Task.sleep(for: .milliseconds(30))
+                }
+            }
+            let result: Result<LinkFlow, Error>
+            do { result = .success(try await work(self)) } catch { result = .failure(error) }
+            let elapsed = Date().timeIntervalSince(start)
+            if elapsed < 1.2 { try? await Task.sleep(for: .seconds(1.2 - elapsed)) }
+            ticker.cancel()
+            self.linkProgress = 1
+            try? await Task.sleep(for: .milliseconds(150))
+            self.linkTask = nil
+            self.downloadFraction = nil
+            if Task.isCancelled { if case .success(.app(let p)) = result { self.discardPreview(p) }; self.linkFlow = nil; return }
+            switch result {
+            case .success(let flow): self.linkFlow = flow
+            case .failure(let error):
+                self.linkFlow = nil
+                self.linkMessage = error.localizedDescription
+                self.append("Ajout depuis un lien impossible : \(error.localizedDescription)")
+            }
+        }
+    }
+
+    /// Lit le lien : source AltStore (aperçu de la source), dépôt GitHub ou lien .ipa (téléchargé pour l'aperçu).
+    private func prepareLink(_ t: String) async throws -> LinkFlow {
+        guard let url = URL(string: t), url.scheme?.hasPrefix("http") == true || UpdateSource.parse(t) != nil else {
+            throw EngineError(message: String(localized: "Lien invalide. Colle un lien GitHub, un lien vers une .ipa ou une source AltStore."))
+        }
         if url.pathExtension.lowercased() == "ipa" {
             var source: UpdateSource?
             let parts = url.path.split(separator: "/").map(String.init)
             if url.host == "github.com", parts.count >= 4, parts[2] == "releases" { source = UpdateSource(kind: .github, location: "\(parts[0])/\(parts[1])") }
-            let name = url.deletingPathExtension().lastPathComponent
-            await addDownloaded(AvailableVersion(version: "", url: url, notes: "", size: 0, sourceName: url.host ?? "lien"), name: name, source: source)
-            return
+            return try await downloadPreview(AvailableVersion(version: "", url: url, notes: "", size: 0, sourceName: url.host ?? "lien"),
+                                             developer: source.map { String($0.location.split(separator: "/")[0]) } ?? (url.host ?? ""),
+                                             remoteIcon: nil, source: source)
         }
-        guard let source = UpdateSource.parse(t) else { linkMessage = "Lien non reconnu."; return }
+        guard let source = UpdateSource.parse(t) else { throw EngineError(message: String(localized: "Lien non reconnu.")) }
         switch source.kind {
         case .altstore:
-            do {
-                let catalog = try await SourceClient.catalog(url)
-                addUserSource(t)
-                linkMessage = "Source « \(catalog.name) » ajoutée (\(catalog.apps.count) app(s)). Ouvre-la dans l'onglet Sources pour installer une app."
-            } catch { linkMessage = "Source illisible : \(error.localizedDescription)" }
+            let catalog = try await SourceClient.catalog(url)
+            let developer = catalog.apps.map(\.developer).first { !$0.isEmpty } ?? (url.host ?? "")
+            return .source(SourcePreview(link: t, name: catalog.name, developer: developer, appCount: catalog.apps.count,
+                                         icon: catalog.apps.first?.iconURL))
         case .github:
+            let repo = source.location.components(separatedBy: "/")
+            let result = try await SourceClient.githubVersions(repo: source.location, appName: repo.last ?? "")
+            guard let newest = result.versions.first(where: { !$0.prerelease }) ?? result.versions.first else {
+                throw EngineError(message: result.note ?? String(localized: "Aucune IPA dans ce dépôt."))
+            }
+            return try await downloadPreview(newest, developer: repo.first ?? "",
+                                             remoteIcon: URL(string: "https://github.com/\(repo.first ?? "").png"), source: source)
+        }
+    }
+
+    /// Télécharge l'IPA et lit son nom, sa version et son icône pour l'aperçu.
+    private func downloadPreview(_ version: AvailableVersion, developer: String, remoteIcon: URL?, source: UpdateSource?) async throws -> LinkFlow {
+        let delegate = DownloadProgress { [weak self] fraction in
+            Task { @MainActor in self?.downloadFraction = fraction }
+        }
+        downloadFraction = 0
+        let (temp, response) = try await URLSession.shared.download(from: version.url, delegate: delegate)
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 200
+        guard status == 200 else { throw EngineError(message: "\(version.url.host ?? "serveur") a répondu \(status)") }
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("apercu-\(UUID().uuidString).ipa")
+        try FileManager.default.moveItem(at: temp, to: file)
+        let icon = file.deletingPathExtension().appendingPathExtension("png")
+        guard let details = readIPADetails(file, iconURL: icon) else {
+            try? FileManager.default.removeItem(at: file)
+            throw EngineError(message: String(localized: "Le fichier téléchargé n'est pas une IPA lisible."))
+        }
+        let name = details.name.isEmpty ? version.url.deletingPathExtension().lastPathComponent : details.name
+        return .app(LinkPreview(file: file, icon: FileManager.default.fileExists(atPath: icon.path) ? icon : nil, remoteIcon: remoteIcon,
+                                name: name, version: version.version.isEmpty ? details.version : version.version,
+                                developer: developer, bundleID: details.bundleID, source: source,
+                                sourceVersion: version.version.isEmpty ? nil : version.version))
+    }
+
+    /// « Annuler » pendant le chargement ou dans l'aperçu.
+    func cancelLinkFlow() {
+        linkTask?.cancel()
+        linkTask = nil
+        if case .app(let p) = linkFlow { discardPreview(p) }
+        linkFlow = nil
+    }
+
+    private func discardPreview(_ p: LinkPreview) {
+        try? FileManager.default.removeItem(at: p.file)
+        if let icon = p.icon { try? FileManager.default.removeItem(at: icon) }
+    }
+
+    /// « Ajouter aux apps » : l'app rejoint Mes apps, sans être installée ni signée.
+    func confirmLinkFlow() {
+        guard let flow = linkFlow else { return }
+        linkFlow = nil
+        switch flow {
+        case .loading: return
+        case .source(let p):
+            addUserSource(p.link)
+            append("Source ajoutée : \(p.name) (\(p.appCount) app(s)).")
+        case .app(let p):
+            if let icon = p.icon { try? FileManager.default.removeItem(at: icon) }
             do {
-                let result = try await SourceClient.githubVersions(repo: source.location, appName: source.location.components(separatedBy: "/").last ?? "")
-                guard let newest = result.versions.first(where: { !$0.prerelease }) ?? result.versions.first else {
-                    linkMessage = result.note ?? "Aucune IPA dans ce dépôt."
+                var app = try LibraryStore.adopt(p.file, name: p.name)
+                app.source = p.source
+                app.sourceVersion = p.sourceVersion
+                if isSelf(app) {
+                    append("C'est Sideload Local : mise à jour sur place.")
+                    Task { await self.updateSelf(from: app) }
                     return
                 }
-                await addDownloaded(newest, name: source.location.components(separatedBy: "/").last ?? "App", source: source)
-            } catch { linkMessage = "GitHub : \(error.localizedDescription)" }
-        }
-    }
-
-    /// Installe une app d'une source AltStore (onglet Sources).
-    func installFromCatalog(_ catalogApp: SourceClient.CatalogApp, sourceURL: String, version: AvailableVersion? = nil) async {
-        guard let v = version ?? catalogApp.versions.first else { linkMessage = "Aucune version téléchargeable."; return }
-        let source = UpdateSource(kind: .altstore, location: sourceURL)
-        // Déjà dans « Mes apps » : c'est une mise à jour (avec ses vérifications).
-        if let existing = apps.first(where: { $0.sourceBundleID == catalogApp.bundleID && $0.hasIPA }) {
-            if existing.source != source { setSource(source, for: existing) }
-            await installVersion(v, for: existing, explicit: version != nil)
-            return
-        }
-        await addDownloaded(v, name: catalogApp.name, source: source)
-    }
-
-    /// Télécharge une IPA, l'ajoute à « Mes apps » avec sa source, puis l'installe.
-    private func addDownloaded(_ version: AvailableVersion, name: String, source: UpdateSource?) async {
-        guard !isBusy else { linkMessage = "Une autre opération est en cours."; return }
-        let id = UUID()
-        busyApp = id
-        progress = 0
-        step = "Téléchargement de \(name)…"
-        append("Téléchargement de « \(name) » depuis \(version.url.host ?? "le lien")…")
-        do {
-            let file = try await download(version.url, for: id)
-            busyApp = nil
-            step = ""
-            var app = try LibraryStore.adopt(file, name: name)
-            app.source = source
-            app.sourceVersion = version.version.isEmpty ? nil : version.version
-            if isSelf(app) {
-                append("C'est Sideload Local : mise à jour sur place.")
-                await updateSelf(from: app)
-                return
-            }
-            if let i = apps.firstIndex(where: { !$0.hasIPA && $0.sourceBundleID == app.sourceBundleID }) {
-                // App trouvée sur l'iPhone sans IPA : on la complète.
-                apps[i].fileName = app.fileName
-                apps[i].source = source
-                apps[i].sourceVersion = app.sourceVersion
-                apps[i].version = app.version
-                apps[i].fingerprint = app.fingerprint
-                if apps[i].iconFile == nil { apps[i].iconFile = app.iconFile }
-                app = apps[i]
-            } else {
+                // App trouvée sur l'iPhone sans son IPA : on la complète.
+                if let i = apps.firstIndex(where: { !$0.hasIPA && $0.sourceBundleID == app.sourceBundleID }) {
+                    attach(app, to: i)
+                    apps[i].source = p.source
+                    apps[i].sourceVersion = p.sourceVersion
+                    LibraryStore.save(apps)
+                    return
+                }
+                // Déjà dans la liste : remplacer ou garder les deux.
+                if let existing = apps.first(where: { isSameApp($0, app) }) {
+                    duplicate = DuplicateImport(new: app, existing: existing)
+                    return
+                }
                 apps.insert(app, at: 0)
+                LibraryStore.save(apps)
+                append("« \(app.name) » \(app.displayVersion ?? "") ajoutée à Mes apps\(p.source.map { ", mises à jour depuis \($0.label)" } ?? "") (pas encore installée).")
+            } catch {
+                linkMessage = error.localizedDescription
             }
-            LibraryStore.save(apps)
-            linkMessage = "« \(app.name) » \(app.displayVersion ?? "") ajoutée\(source.map { ", mises à jour depuis \($0.label)" } ?? "")."
-            await install(app)
-        } catch {
-            busyApp = nil
-            step = ""
-            linkMessage = "Téléchargement impossible : \(error.localizedDescription)"
-            append(linkMessage ?? "")
         }
     }
 

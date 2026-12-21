@@ -214,3 +214,17 @@
 "Aucune mise à jour pour l'instant." = "No updates for now.";
 "Recherche des nouvelles versions…" = "Checking for new versions…";
 "Informations" = "Information";
+"Lecture du lien…" = "Reading the link…";
+"Téléchargement de %@…" = "Downloading %@…";
+"Aucune version téléchargeable." = "No downloadable version.";
+"Une autre opération est en cours." = "Another operation is in progress.";
+"Lien invalide. Colle un lien GitHub, un lien vers une .ipa ou une source AltStore." = "Invalid link. Paste a GitHub link, a link to an .ipa or an AltStore source.";
+"Lien non reconnu." = "Link not recognized.";
+"Aucune IPA dans ce dépôt." = "No IPA in this repository.";
+"Le fichier téléchargé n'est pas une IPA lisible." = "The downloaded file is not a readable IPA.";
+"Développeur : %@" = "Developer: %@";
+"Ajouter aux apps" = "Add to apps";
+"Ajouter la source" = "Add the source";
+"Source · %lld app(s)" = "Source · %lld app(s)";
+"Lien d'un dépôt GitHub, lien direct vers une .ipa, ou source AltStore." = "Link to a GitHub repository, a direct link to an .ipa, or an AltStore source.";
+"Une source AltStore / SideStore (lien .json) donne une liste d'apps à installer. Un lien GitHub (github.com/…/…) ajoute la dernière .ipa du dépôt à Mes apps et le garde comme source. Un dépôt qui ne publie que des .deb ne peut pas servir : un .deb est un tweak pour iPhone jailbreaké, pas une app." = "An AltStore / SideStore source (.json link) gives a list of apps. A GitHub link (github.com/…/…) adds the repository's latest .ipa to My apps and keeps it as its source. A repository that only publishes .deb files can't be used: a .deb is a tweak for jailbroken iPhones, not an app.";

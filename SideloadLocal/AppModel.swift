@@ -31,6 +31,37 @@ struct DuplicateImport: Identifiable {
 }
 
 /// IPA signée par « Signer », à partager ou à retrouver dans Fichiers.
+/// App téléchargée depuis un lien, montrée avant de l'ajouter.
+struct LinkPreview {
+    let file: URL
+    let icon: URL?
+    let remoteIcon: URL?
+    let name: String
+    let version: String
+    let developer: String
+    let bundleID: String
+    let source: UpdateSource?
+    let sourceVersion: String?
+}
+
+/// Source AltStore montrée avant de l'ajouter.
+struct SourcePreview {
+    let link: String
+    let name: String
+    let developer: String
+    let appCount: Int
+    let icon: URL?
+}
+
+/// Étapes de « Ajouter depuis un lien » : chargement, puis aperçu à confirmer.
+enum LinkFlow: Identifiable {
+    case loading(String)
+    case app(LinkPreview)
+    case source(SourcePreview)
+    /// Toujours le même : la fenêtre reste ouverte et passe du chargement à l'aperçu.
+    var id: String { "lien" }
+}
+
 /// Limite de 3 apps d'un compte gratuit atteinte : apps qu'on peut retirer de l'iPhone.
 struct LimitPrompt: Identifiable {
     let id = UUID()
@@ -180,6 +211,12 @@ final class AppModel: ObservableObject {
     var lastAppUpdateCheck: Date?
     /// Message à afficher après « Ajouter depuis un lien » ou une source.
     @Published var linkMessage: String?
+    /// Ajout depuis un lien : chargement (barre), puis aperçu à confirmer.
+    @Published var linkFlow: LinkFlow?
+    @Published var linkProgress: Double = 0
+    /// Avancée du téléchargement en cours pour l'aperçu (nil : pas de téléchargement).
+    var downloadFraction: Double?
+    var linkTask: Task<Void, Never>?
     private var detectedThisLaunch = false
 
     /// Journal détaillé (cœur Rust + interface), affiché dans Réglages › Journal.

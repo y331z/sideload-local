@@ -531,13 +531,13 @@ struct SourcesView: View {
                     Button("Ajouter") {
                         let link = newSource
                         newSource = ""
-                        Task { await model.addFromLink(link) }
+                        model.startLink(link)
                     }
                     .disabled(newSource.isEmpty || model.isBusy)
                 } header: {
                     Text("Mes sources")
                 } footer: { InfoNote {
-                    Text("Une source AltStore / SideStore (lien .json) donne une liste d'apps à installer. Un lien GitHub (github.com/…/…) installe la dernière .ipa du dépôt et le garde comme source. Un dépôt qui ne publie que des .deb ne peut pas servir : un .deb est un tweak pour iPhone jailbreaké, pas une app.")
+                    Text("Une source AltStore / SideStore (lien .json) donne une liste d'apps à installer. Un lien GitHub (github.com/…/…) ajoute la dernière .ipa du dépôt à Mes apps et le garde comme source. Un dépôt qui ne publie que des .deb ne peut pas servir : un .deb est un tweak pour iPhone jailbreaké, pas une app.")
                 } }
             }
             .navigationTitle("Sources")
@@ -570,7 +570,13 @@ struct CatalogView: View {
                     }
                     Spacer()
                     Button(model.apps.contains { $0.sourceBundleID == app.bundleID && $0.hasIPA } ? "Mettre à jour" : "Obtenir") {
-                        Task { await model.installFromCatalog(app, sourceURL: link) }
+                        if let existing = model.apps.first(where: { $0.sourceBundleID == app.bundleID && $0.hasIPA }), let v = app.versions.first {
+                            let source = UpdateSource(kind: .altstore, location: link)
+                            if existing.source != source { model.setSource(source, for: existing) }
+                            Task { await model.installVersion(v, for: existing, explicit: false) }
+                        } else {
+                            model.startCatalogApp(app, sourceURL: link)
+                        }
                     }
                     .buttonStyle(.borderedProminent)
                     .controlSize(.small)
@@ -793,5 +799,70 @@ struct LanguageView: View {
             UserDefaults.standard.removeObject(forKey: "SLLanguage")
         }
         restart = true
+    }
+}
+
+
+// MARK: - Ajouter depuis un lien : chargement puis aperçu
+
+struct LinkFlowView: View {
+    @EnvironmentObject private var model: AppModel
+    let flow: LinkFlow
+
+    var body: some View {
+        VStack(spacing: 16) {
+            switch flow {
+            case .loading(let title):
+                Spacer()
+                Text(title).font(.headline)
+                ProgressView(value: model.linkProgress)
+                    .progressViewStyle(.linear)
+                    .animation(.linear(duration: 0.1), value: model.linkProgress)
+                Spacer()
+                Button("Annuler", role: .cancel) { model.cancelLinkFlow() }
+                    .buttonStyle(.bordered)
+            case .app(let p):
+                Group {
+                    if let icon = p.icon { AppIconView(url: icon, size: 96) }
+                    else { AsyncImage(url: p.remoteIcon) { $0.resizable() } placeholder: { Color(.secondarySystemFill) }
+                            .frame(width: 96, height: 96).clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous)) }
+                }
+                .padding(.top, 8)
+                Text(p.name).font(.title2.bold()).multilineTextAlignment(.center)
+                VStack(spacing: 4) {
+                    if !p.version.isEmpty { Text("Version \(p.version)").foregroundStyle(.secondary) }
+                    if !p.developer.isEmpty { Text("Développeur : \(p.developer)").foregroundStyle(.secondary) }
+                    if !p.bundleID.isEmpty { Text(p.bundleID).font(.caption.monospaced()).foregroundStyle(.tertiary) }
+                }
+                Spacer()
+                buttons(add: "Ajouter aux apps")
+            case .source(let p):
+                AsyncImage(url: p.icon) { $0.resizable() } placeholder: {
+                    Image(systemName: "shippingbox.fill").resizable().scaledToFit().padding(20).foregroundStyle(Color.accentColor)
+                }
+                .frame(width: 96, height: 96).clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+                .padding(.top, 8)
+                Text(p.name).font(.title2.bold()).multilineTextAlignment(.center)
+                VStack(spacing: 4) {
+                    Text("Source · \(p.appCount) app(s)").foregroundStyle(.secondary)
+                    if !p.developer.isEmpty { Text("Développeur : \(p.developer)").foregroundStyle(.secondary) }
+                }
+                Spacer()
+                buttons(add: "Ajouter la source")
+            }
+        }
+        .padding(24)
+        .presentationDetents([.medium])
+        .interactiveDismissDisabled()
+    }
+
+    private func buttons(add: LocalizedStringKey) -> some View {
+        HStack(spacing: 12) {
+            Button { model.cancelLinkFlow() } label: { Text("Annuler").frame(maxWidth: .infinity) }
+                .buttonStyle(.bordered)
+            Button { model.confirmLinkFlow() } label: { Text(add).frame(maxWidth: .infinity) }
+                .buttonStyle(.borderedProminent)
+        }
+        .controlSize(.large)
     }
 }
