@@ -40,7 +40,7 @@
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Sideload Local se connecte aux services développeur de cet iPhone à travers le tunnel LocalDevVPN (10.7.0.1) pour installer des apps.</string>
 	<key>SLUpdateRepository</key>
-	<string>OOO0OOOOOOOOO0OOOOOOOOOO0/sideload-local</string>
+	<string>y331z/sideload-local</string>
 	<key>SLBaseBundleIdentifier</key>
 	<string>local.sideloadlocal.app</string>
 	<key>UIBackgroundModes</key>

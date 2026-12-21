@@ -14,7 +14,7 @@ Sideload Local signe l'IPA avec ton identifiant Apple, comme Sideloadly ou AltSt
 |---|---|
 | iPhone | iOS 17 ou plus récent (testé sur iOS 27.3), **Mode développeur** activé (Réglages › Confidentialité et sécurité › Mode développeur) |
 | **LocalDevVPN** | Gratuit sur l'App Store ([code source](https://github.com/jkcoxson/LocalDevVPN)). Il crée le tunnel `10.7.0.1` qui permet à l'app de parler à l'iPhone. |
-| `GPSLocal-iPhone.plist` | Le fichier d'appairage, le même que pour [GPS Local](https://github.com/OOO0OOOOOOOOO0OOOOOOOOOO0/gps-local#2-obtenir-le-fichier-gpslocal-iphoneplist). Il se crée **une seule fois** sur un Mac ou un PC avec `gpslocal-pair`. |
+| `GPSLocal-iPhone.plist` | Le fichier d'appairage, le même que pour [GPS Local](https://github.com/y331z/gps-local#2-obtenir-le-fichier-gpslocal-iphoneplist). Il se crée **une seule fois** sur un Mac ou un PC avec `gpslocal-pair`. |
 | Un identifiant Apple | Gratuit suffit. Un compte secondaire est conseillé. |
 | [Sideloadly](https://sideloadly.io) ou AltStore | **Une seule fois**, pour installer Sideload Local lui-même (l'IPA n'est pas signée). |
 
