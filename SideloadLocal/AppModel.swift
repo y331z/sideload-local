@@ -26,6 +26,25 @@ struct DuplicateImport: Identifiable {
     let id = UUID()
     let new: SideloadedApp
     let existing: SideloadedApp
+    /// Ajoutée avec « Installer » depuis les IPA de l'iPhone : on installe après le choix.
+    var installAfter = false
+}
+
+/// IPA signée par « Signer », à partager ou à retrouver dans Fichiers.
+struct SignedExport: Identifiable {
+    let id = UUID()
+    let url: URL
+    let name: String
+}
+
+/// App signée trouvée sur l'iPhone.
+struct DeviceAppItem: Identifiable, Hashable {
+    var id: String { bundleID }
+    let bundleID: String
+    let name: String
+    let version: String
+    let signer: String
+    let expires: Date?
 }
 
 enum DuplicateChoice { case replace, keepBoth, cancel }
@@ -123,6 +142,22 @@ final class AppModel: ObservableObject {
     @Published var tab = 0
     @Published private(set) var loginError: String?
     @Published private(set) var log: [String] = []
+    /// Certificats importés (.p12 + .mobileprovision).
+    @Published private(set) var importedCertificates: [ImportedCertificate] = CertificateStore.load()
+    /// Signature par défaut des nouvelles apps : « apple » ou l'identifiant d'un certificat importé.
+    @Published var defaultSigner: String = UserDefaults.standard.string(forKey: "signer") ?? "apple" {
+        didSet { UserDefaults.standard.set(defaultSigner, forKey: "signer") }
+    }
+    /// IPA trouvées dans Fichiers (dossier de Sideload Local et dossiers ajoutés).
+    @Published private(set) var foundIPAs: [FoundIPA] = []
+    @Published private(set) var scanningIPAs = false
+    @Published private(set) var ipaFolders: [URL] = FoundIPAStore.folders()
+    /// Apps signées trouvées sur l'iPhone à la dernière détection.
+    @Published private(set) var deviceApps: [DeviceAppItem] = []
+    @Published private(set) var detectingApps = false
+    @Published private(set) var deviceSummary = ""
+    @Published var signedExport: SignedExport?
+    private var detectedThisLaunch = false
 
     /// Journal détaillé (cœur Rust + interface), affiché dans Réglages › Journal.
     static var journalURL: URL { appSupport.appendingPathComponent("journal.log") }
@@ -170,6 +205,52 @@ final class AppModel: ObservableObject {
 
     var isBusy: Bool { busyApp != nil }
 
+    // MARK: - Certificats importés
+
+    var defaultCertificate: ImportedCertificate? { certificate(key: defaultSigner) }
+
+    private func certificate(key: String?) -> ImportedCertificate? {
+        guard let key, key != "apple" else { return nil }
+        return importedCertificates.first { $0.id.uuidString == key }
+    }
+
+    /// Certificat qui signera cette app (nil = identifiant Apple).
+    func certificate(for app: SideloadedApp) -> ImportedCertificate? {
+        if let key = app.signer { return certificate(key: key) }
+        return defaultCertificate
+    }
+
+    func signerName(for app: SideloadedApp) -> String {
+        certificate(for: app).map(\.title) ?? "Identifiant Apple"
+    }
+
+    func setSigner(_ key: String, for app: SideloadedApp) {
+        guard let i = apps.firstIndex(where: { $0.id == app.id }) else { return }
+        apps[i].signer = key
+        LibraryStore.save(apps)
+        append("« \(app.name) » sera signée avec : \(certificate(key: key)?.title ?? "Identifiant Apple").")
+    }
+
+    /// Importe un .p12 (avec son mot de passe) et son profil. Retourne un avertissement éventuel.
+    func importCertificate(p12: URL, profile: URL, password: String) throws -> String? {
+        let (cert, warning) = try CertificateStore.importCertificate(p12: p12, profile: profile, password: password, pairing: PairingStore.load())
+        importedCertificates.append(cert)
+        CertificateStore.save(importedCertificates)
+        append("Certificat importé : \(cert.name) — profil « \(cert.profileName) » (\(cert.appID))")
+        if let warning { append("Attention : \(warning)") }
+        return warning
+    }
+
+    func removeCertificate(_ cert: ImportedCertificate) {
+        CertificateStore.remove(cert)
+        importedCertificates.removeAll { $0.id == cert.id }
+        CertificateStore.save(importedCertificates)
+        if defaultSigner == cert.id.uuidString { defaultSigner = "apple" }
+        for i in apps.indices where apps[i].signer == cert.id.uuidString { apps[i].signer = nil }
+        LibraryStore.save(apps)
+        append("Certificat supprimé : \(cert.name)")
+    }
+
     func append(_ line: String) {
         sl_log(line)
         log.append("\(Date().formatted(date: .omitted, time: .standard))  \(line)")
@@ -206,25 +287,59 @@ final class AppModel: ObservableObject {
         } catch { append("Erreur : \(error.localizedDescription)") }
     }
 
-    func importIPA(_ url: URL) {
+    func importIPA(_ url: URL, install: Bool = false) {
         do {
-            let app = try LibraryStore.importIPA(url)
+            var app = try FoundIPAStore.withAccess(to: url) { try LibraryStore.importIPA(url) }
             // Une nouvelle version de Sideload Local : mise à jour sur place, pas une app de plus.
             if isSelf(app) {
                 append("IPA de Sideload Local : mise à jour sous l'identifiant actuel (\(selfBaseID)).")
                 Task { await updateSelf(from: app) }
                 return
             }
+            // App trouvée sur l'iPhone sans son IPA : on lui rattache celle-ci.
+            if let i = apps.firstIndex(where: { !$0.hasIPA && isSameApp($0, app) }) {
+                attach(app, to: i)
+                if install { Task { await self.install(self.apps[i]) } }
+                return
+            }
             // Déjà dans la liste : on demande s'il faut remplacer l'ancienne version.
             if let existing = apps.first(where: { isSameApp($0, app) }) {
                 append("« \(app.name) » est déjà dans tes apps : remplacer ou garder les deux ?")
-                duplicate = DuplicateImport(new: app, existing: existing)
+                duplicate = DuplicateImport(new: app, existing: existing, installAfter: install)
                 return
             }
+            app.signer = nil
             apps.insert(app, at: 0)
             LibraryStore.save(apps)
             append("IPA ajoutée : \(app.name)")
+            if install { Task { await self.install(app) } }
         } catch { append("Erreur : \(error.localizedDescription)") }
+    }
+
+    /// Ajoute (ou remplace) l'IPA d'une app de la liste, par exemple une app trouvée sur l'iPhone.
+    func attachIPA(_ url: URL, to target: SideloadedApp) {
+        guard busyApp != target.id, let index = apps.firstIndex(where: { $0.id == target.id }) else { return }
+        do {
+            let app = try FoundIPAStore.withAccess(to: url) { try LibraryStore.importIPA(url) }
+            if let wanted = target.sourceBundleID ?? target.bundleID.map(Self.baseBundleID), let got = app.sourceBundleID, got != wanted {
+                append("Attention : cette IPA (\(got)) n'a pas le même identifiant que « \(target.name) » (\(wanted)).")
+            }
+            attach(app, to: index)
+        } catch { append("Erreur : \(error.localizedDescription)") }
+    }
+
+    private func attach(_ app: SideloadedApp, to index: Int) {
+        var entry = apps[index]
+        if entry.hasIPA { try? FileManager.default.removeItem(at: entry.ipaURL) }
+        if let icon = app.iconFile {
+            if let old = entry.iconURL { try? FileManager.default.removeItem(at: old) }
+            entry.iconFile = icon
+        }
+        entry.fileName = app.fileName
+        entry.sourceBundleID = app.sourceBundleID ?? entry.sourceBundleID
+        apps[index] = entry
+        LibraryStore.save(apps)
+        append("IPA ajoutée à « \(entry.name) » : elle pourra être re-signée.")
     }
 
     /// Même app : même identifiant d'origine, ou même identifiant installé (sans le suffixe d'équipe).
@@ -257,13 +372,14 @@ final class AppModel: ObservableObject {
             LibraryStore.save(apps)
             append("« \(updated.name) » remplacée par la nouvelle version.")
             // Déjà sur l'iPhone : on installe tout de suite la nouvelle version par-dessus.
-            if updated.installedAt != nil {
+            if updated.isInstalled || dup.installAfter {
                 Task { await install(updated) }
             }
         case .keepBoth:
             apps.insert(dup.new, at: 0)
             LibraryStore.save(apps)
             append("IPA ajoutée : \(dup.new.name)")
+            if dup.installAfter { Task { await install(dup.new) } }
         case .cancel:
             discard(dup.new)
             append("Import annulé.")
@@ -277,7 +393,7 @@ final class AppModel: ObservableObject {
 
     func remove(_ app: SideloadedApp) {
         guard busyApp != app.id else { return }
-        try? FileManager.default.removeItem(at: app.ipaURL)
+        if app.hasIPA { try? FileManager.default.removeItem(at: app.ipaURL) }
         if let icon = app.iconURL { try? FileManager.default.removeItem(at: icon) }
         apps.removeAll { $0.id == app.id }
         LibraryStore.save(apps)
@@ -408,11 +524,16 @@ final class AppModel: ObservableObject {
     func updateSelf(from app: SideloadedApp) async -> Bool {
         let current = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
         if isBusy { append("Une installation est en cours : rajoute l'IPA de Sideload Local quand elle est finie.") }
-        let ok = await run(UUID()) {
+        let cert = selfCertificate
+        let ok = await run(UUID(), needsAccount: cert == nil) {
             let dir = try await self.engine.prepareApp(app.ipaURL, bundleID: self.selfBaseID)
             UserDefaults.standard.set(current, forKey: "pendingSelfUpdate")
             self.append("Mise à jour de Sideload Local… (l'app va se fermer)")
-            _ = try await self.signAndInstall(dir, reuse: self.selfBaseID)
+            if let cert {
+                _ = try await self.signCustom(dir, cert: cert, keep: Bundle.main.bundleIdentifier)
+            } else {
+                _ = try await self.signAndInstall(dir, reuse: self.selfBaseID)
+            }
         }
         // On n'arrive ici que si iOS n'a pas fermé l'app (échec ou installation différée).
         if !ok { UserDefaults.standard.removeObject(forKey: "pendingSelfUpdate") }
@@ -423,26 +544,232 @@ final class AppModel: ObservableObject {
         return ok
     }
 
+    /// Certificat importé utilisable pour Sideload Local lui-même : celui par défaut,
+    /// s'il permet de garder l'identifiant actuel (sinon l'identifiant Apple).
+    private var selfCertificate: ImportedCertificate? {
+        guard let cert = defaultCertificate, !cert.isExpired, cert.accepts(Bundle.main.bundleIdentifier ?? "") else { return nil }
+        return cert
+    }
+
     @discardableResult
     func install(_ app: SideloadedApp) async -> Bool {
         if isSelf(app) { return await updateSelf(from: app) }
-        return await run(app.id) {
-            let reuse = app.bundleID.map(Self.baseBundleID)
-            let (bundleID, name) = try await self.signAndInstall(app.ipaURL, reuse: reuse)
+        guard app.hasIPA else {
+            append("« \(app.name) » : ajoute d'abord son IPA (menu de l'app › Ajouter l'IPA) pour pouvoir la re-signer.")
+            return false
+        }
+        let cert = certificate(for: app)
+        if app.signer != nil, cert == nil, app.signer != "apple" {
+            append("Le certificat choisi pour « \(app.name) » n'existe plus : signature avec l'identifiant Apple.")
+        }
+        return await run(app.id, needsAccount: cert == nil) {
+            var bundleID = "", name = ""
+            var expires: Date?
+            if let cert {
+                // Certificat importé : on garde l'identifiant de l'app déjà installée si le profil le permet.
+                let result = try await self.signCustom(app.ipaURL, cert: cert, keep: app.bundleID)
+                bundleID = result.0
+                name = result.1
+                expires = parseISODate(result.2) ?? cert.expires
+            } else {
+                let reuse = app.bundleID.map(Self.baseBundleID)
+                var source = app.ipaURL
+                // Installée sous un identifiant emprunté à une autre app : on le garde, pour
+                // remplacer la même app (données gardées) sans consommer de nouvel identifiant.
+                if let reuse, let original = app.sourceBundleID, !original.isEmpty, reuse != original {
+                    self.append("Identifiant gardé : \(reuse) (au lieu de \(original))")
+                    source = try await self.engine.prepareApp(app.ipaURL, bundleID: reuse)
+                }
+                let result = try await self.signAndInstall(source, reuse: reuse)
+                bundleID = result.0
+                name = result.1
+            }
             if let index = self.apps.firstIndex(where: { $0.id == app.id }) {
                 self.apps[index].bundleID = bundleID
                 if !name.isEmpty { self.apps[index].name = name }
                 self.apps[index].installedAt = Date()
+                self.apps[index].profileExpiresAt = expires
+                self.apps[index].signer = cert?.id.uuidString ?? "apple"
+                self.apps[index].onDevice = true
                 LibraryStore.save(self.apps)
             }
-            self.append("Installée : \(name.isEmpty ? app.name : name) (\(bundleID))")
+            self.append("Installée : \(name.isEmpty ? app.name : name) (\(bundleID)) — \(cert.map { "certificat \($0.title)" } ?? "identifiant Apple")")
+        }
+    }
+
+    /// « Signer » : crée une IPA signée dans Fichiers › Sur mon iPhone › Sideload Local › Signées,
+    /// sans l'installer.
+    func exportSigned(_ app: SideloadedApp) async {
+        guard app.hasIPA else { append("« \(app.name) » n'a pas d'IPA à signer."); return }
+        await exportSigned(source: app.ipaURL, name: app.name, cert: certificate(for: app), keep: app.bundleID, id: app.id)
+    }
+
+    /// IPA trouvée en cours de signature (« Signer »).
+    @Published private(set) var signingFound: String?
+
+    /// « Signer » une IPA trouvée sur l'iPhone, avec la signature par défaut.
+    func signFound(_ ipa: FoundIPA) async {
+        guard !isBusy else { append("Une autre opération est en cours : réessaie quand elle est finie."); return }
+        // Copie de travail : le dossier d'origine n'est accessible que le temps de la copie.
+        let copy = FileManager.default.temporaryDirectory.appendingPathComponent("a-signer-\(UUID().uuidString).ipa")
+        do {
+            try FoundIPAStore.withAccess(to: ipa.url) { try FileManager.default.copyItem(at: ipa.url, to: copy) }
+        } catch { append("Erreur : \(error.localizedDescription)"); return }
+        signingFound = ipa.id
+        defer { signingFound = nil; try? FileManager.default.removeItem(at: copy) }
+        await exportSigned(source: copy, name: ipa.name, cert: defaultCertificate, keep: nil, id: UUID())
+    }
+
+    /// « Installer » une IPA trouvée sur l'iPhone : ajoutée à « Mes apps » puis installée.
+    func installFound(_ ipa: FoundIPA) {
+        guard !isBusy else { append("Une autre opération est en cours : réessaie quand elle est finie."); return }
+        importIPA(ipa.url, install: true)
+    }
+
+    // MARK: - IPA présentes sur l'iPhone
+
+    /// Cherche les .ipa dans Fichiers › Sur mon iPhone › Sideload Local et les dossiers ajoutés.
+    func scanIPAs() async {
+        guard !scanningIPAs else { return }
+        scanningIPAs = true
+        defer { scanningIPAs = false }
+        let found = await Task.detached(priority: .utility) { FoundIPAStore.scan() }.value
+        if found.map(\.id) != foundIPAs.map(\.id) { append("\(found.count) IPA trouvée(s) sur l'iPhone.") }
+        foundIPAs = found
+        ipaFolders = FoundIPAStore.folders()
+    }
+
+    func addIPAFolder(_ url: URL) {
+        do {
+            try FoundIPAStore.addFolder(url)
+            append("Dossier ajouté à la recherche d'IPA : \(url.lastPathComponent)")
+        } catch { append("Erreur : \(error.localizedDescription)") }
+        ipaFolders = FoundIPAStore.folders()
+        Task { await scanIPAs() }
+    }
+
+    func removeIPAFolder(at index: Int) {
+        FoundIPAStore.removeFolder(at: index)
+        ipaFolders = FoundIPAStore.folders()
+        Task { await scanIPAs() }
+    }
+
+    /// Vrai si cette IPA trouvée est déjà dans « Mes apps » (même identifiant).
+    func isInLibrary(_ ipa: FoundIPA) -> Bool {
+        !ipa.bundleID.isEmpty && apps.contains { $0.hasIPA && ($0.sourceBundleID == ipa.bundleID) }
+    }
+
+    // MARK: - Apps déjà signées sur l'iPhone
+
+    /// Lit les apps signées déjà installées (Sideloadly, AltStore, certificat…) et les
+    /// ajoute à « Mes apps », avec l'expiration de leur profil. `manual` : bouton.
+    func detectInstalledApps(manual: Bool) async {
+        if !manual {
+            guard !detectedThisLaunch, hasPairing, !isBusy else { return }
+        }
+        guard hasPairing else { deviceSummary = "Importe d'abord GPSLocal-iPhone.plist (Réglages)."; return }
+        guard !isBusy else { deviceSummary = "Une autre opération est en cours."; return }
+        detectedThisLaunch = true
+        busyApp = UUID()
+        detectingApps = true
+        defer { busyApp = nil; detectingApps = false }
+        append("Recherche des apps signées sur l'iPhone…")
+        let iconsDir = FileManager.default.temporaryDirectory.appendingPathComponent("device-icons", isDirectory: true)
+        try? FileManager.default.removeItem(at: iconsDir)
+        do {
+            let text = try await withTunnel { pairing, port in
+                try await self.engine.deviceApps(pairing: pairing, ip: self.deviceIP, port: port, iconsDirectory: iconsDir)
+            }
+            let found = rows(text).compactMap { r -> DeviceAppItem? in
+                r.count >= 5 ? DeviceAppItem(bundleID: r[0], name: r[1], version: r[2], signer: r[3], expires: parseISODate(r[4])) : nil
+            }
+            deviceApps = found
+            let added = merge(found, iconsDir: iconsDir)
+            deviceSummary = "\(found.count) app(s) signée(s) sur l'iPhone" + (added > 0 ? ", \(added) ajoutée(s) à Mes apps." : ".")
+            append(deviceSummary)
+        } catch {
+            deviceSummary = "Détection impossible : \(error.localizedDescription)"
+            if manual { report(error) } else { append("Détection des apps : \(error.localizedDescription)") }
+        }
+    }
+
+    /// Ajoute les apps trouvées à « Mes apps » et met à jour celles qui y sont déjà.
+    /// Retourne le nombre d'apps ajoutées.
+    private func merge(_ found: [DeviceAppItem], iconsDir: URL) -> Int {
+        var added = 0
+        let onPhone = Set(found.map(\.bundleID))
+        for item in found where Self.baseBundleID(item.bundleID) != selfBaseID && item.bundleID != Bundle.main.bundleIdentifier {
+            let base = Self.baseBundleID(item.bundleID)
+            if let i = apps.firstIndex(where: { $0.bundleID == item.bundleID })
+                ?? apps.firstIndex(where: { $0.bundleID == nil && $0.sourceBundleID == base }) {
+                // Déjà dans la liste : date d'expiration réelle, lue dans son profil.
+                apps[i].bundleID = item.bundleID
+                apps[i].onDevice = true
+                apps[i].deviceSigner = item.signer
+                if let date = item.expires { apps[i].profileExpiresAt = date }
+                if apps[i].iconFile == nil { apps[i].iconFile = copyIcon(item, from: iconsDir) }
+                continue
+            }
+            var app = SideloadedApp(fileName: "", name: item.name, bundleID: item.bundleID)
+            app.sourceBundleID = base
+            app.onDevice = true
+            app.deviceSigner = item.signer
+            app.profileExpiresAt = item.expires
+            app.iconFile = copyIcon(item, from: iconsDir)
+            apps.append(app)
+            added += 1
+            append("Trouvée sur l'iPhone : \(item.name) (\(item.bundleID)), signée par « \(item.signer) »\(item.expires.map { ", expire le \($0.formatted(date: .abbreviated, time: .omitted))" } ?? "")")
+            // Son IPA est peut-être déjà dans Fichiers : on la rattache pour pouvoir re-signer.
+            if let ipa = foundIPAs.first(where: { $0.bundleID == base || $0.bundleID == item.bundleID }) {
+                attachIPA(ipa.url, to: app)
+            }
+        }
+        // Désinstallées depuis : plus « sur l'iPhone ». Sans IPA, elles n'ont plus rien à faire ici.
+        for i in apps.indices.reversed() where apps[i].onDevice == true && !(apps[i].bundleID.map(onPhone.contains) ?? false) {
+            if !apps[i].hasIPA {
+                if let icon = apps[i].iconURL { try? FileManager.default.removeItem(at: icon) }
+                append("« \(apps[i].name) » n'est plus sur l'iPhone : retirée de la liste.")
+                apps.remove(at: i)
+            } else {
+                apps[i].onDevice = false
+                apps[i].installedAt = nil
+                apps[i].profileExpiresAt = nil
+            }
+        }
+        LibraryStore.save(apps)
+        return added
+    }
+
+    private func copyIcon(_ item: DeviceAppItem, from dir: URL) -> String? {
+        let source = dir.appendingPathComponent("\(item.bundleID).png")
+        guard FileManager.default.fileExists(atPath: source.path) else { return nil }
+        let name = "device-\(UUID().uuidString).png"
+        return (try? FileManager.default.copyItem(at: source, to: LibraryStore.directory.appendingPathComponent(name))) != nil ? name : nil
+    }
+
+    private func exportSigned(source: URL, name: String, cert: ImportedCertificate?, keep: String?, id: UUID) async {
+        let safe = name.replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-")
+        let dest = FoundIPAStore.signedDirectory.appendingPathComponent("\(safe.isEmpty ? "App" : safe) (signée).ipa")
+        try? FileManager.default.removeItem(at: dest)
+        let ok = await run(id, needsAccount: cert == nil) {
+            self.append("Signature de « \(name) » avec \(cert.map { "le certificat \($0.title)" } ?? "l'identifiant Apple") (sans installer)…")
+            if let cert {
+                _ = try await self.signCustom(source, cert: cert, keep: keep, export: dest)
+            } else {
+                _ = try await self.signAndInstall(source, reuse: keep.map(Self.baseBundleID), export: dest)
+            }
+        }
+        if ok {
+            append("IPA signée : Fichiers › Sur mon iPhone › Sideload Local › Signées › \(dest.lastPathComponent)")
+            signedExport = SignedExport(url: dest, name: name)
         }
     }
 
     /// Re-signe Sideload Local lui-même pour 7 jours de plus. iOS ferme l'app à la fin.
     @discardableResult
     func refreshSelf() async -> Bool {
-        await run(UUID()) {
+        let cert = selfCertificate
+        return await run(UUID(), needsAccount: cert == nil) {
             let copy = FileManager.default.temporaryDirectory.appendingPathComponent("self/SideloadLocal.app")
             try? FileManager.default.removeItem(at: copy.deletingLastPathComponent())
             try FileManager.default.createDirectory(at: copy.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -460,7 +787,11 @@ final class AppModel: ObservableObject {
             info["CFBundleIdentifier"] = base != current ? base : (info["SLBaseBundleIdentifier"] as? String ?? current)
             try PropertyListSerialization.data(fromPropertyList: info, format: .binary, options: 0).write(to: infoURL)
             self.append("Re-signature de Sideload Local (\(info["CFBundleIdentifier"] ?? "?"))… (l'app va se fermer)")
-            _ = try await self.signAndInstall(copy, reuse: base)
+            if let cert {
+                _ = try await self.signCustom(copy, cert: cert, keep: current)
+            } else {
+                _ = try await self.signAndInstall(copy, reuse: base)
+            }
         }
     }
 
@@ -477,9 +808,13 @@ final class AppModel: ObservableObject {
         return plist["ExpirationDate"] as? Date
     }()
 
-    /// Vrai si le travail a réussi.
-    private func run(_ id: UUID, _ work: @escaping () async throws -> Void) async -> Bool {
-        guard !isBusy else { return false }
+    /// Vrai si le travail a réussi. `needsAccount` : faux pour un certificat importé.
+    private func run(_ id: UUID, needsAccount: Bool = true, _ work: @escaping () async throws -> Void) async -> Bool {
+        guard !isBusy else {
+            append("Une autre opération est en cours : réessaie quand elle est finie.")
+            lastError = "une autre opération est en cours"
+            return false
+        }
         guard hasPairing else { append("Importe d'abord GPSLocal-iPhone.plist (Réglages)."); return false }
         busyApp = id
         progress = 0
@@ -490,7 +825,7 @@ final class AppModel: ObservableObject {
             UIApplication.shared.endBackgroundTask(task)
         }
         do {
-            try await ensureLoggedIn()
+            if needsAccount { try await ensureLoggedIn() }
             try await work()
             return true
         } catch {
@@ -519,18 +854,38 @@ final class AppModel: ObservableObject {
 
     /// `reuse` : identifiant d'app déjà utilisé par cette app, choisi d'office s'il
     /// faut en réutiliser un (sinon la question est posée à chaque re-signature).
-    private func signAndInstall(_ ipa: URL, reuse: String? = nil) async throws -> (String, String) {
+    /// `export` : enregistre l'IPA signée là au lieu de l'installer.
+    private func signAndInstall(_ ipa: URL, reuse: String? = nil, export: URL? = nil) async throws -> (String, String) {
+        try await withTunnel(needed: export == nil) { pairing, port in
+            try await self.engine.install(ipa: ipa, pairing: pairing, ip: self.deviceIP, port: port,
+                                          prompts: self.makePrompts(reuse: reuse), exportTo: export)
+        }
+    }
+
+    /// Signe avec un certificat importé. Retourne (identifiant, nom, expiration du profil).
+    private func signCustom(_ ipa: URL, cert: ImportedCertificate, keep: String?, export: URL? = nil) async throws -> (String, String, String) {
+        guard let identity = CertificateStore.identity(cert) else {
+            throw EngineError(message: "Certificat « \(cert.name) » introuvable : réimporte-le (Compte › Certificats importés).")
+        }
+        return try await withTunnel(needed: export == nil) { pairing, port in
+            try await self.engine.installCustom(ipa: ipa, identity: identity, bundleID: keep, pairing: pairing, ip: self.deviceIP,
+                                                port: port, prompts: self.makePrompts(), exportTo: export)
+        }
+    }
+
+    /// Lance `work` avec le fichier d'appairage et le port Remote Pairing connu. Si le
+    /// tunnel ne répond pas, le port a peut-être changé (redémarrage) : on cherche par Bonjour.
+    private func withTunnel<T>(needed: Bool = true, _ work: (Data, UInt16) async throws -> T) async throws -> T {
         guard let pairing = PairingStore.load() else { throw EngineError(message: "Fichier d'appairage absent.") }
         saveSettings()
         let saved = UInt16(exactly: UserDefaults.standard.integer(forKey: "rpPort")) ?? 0
         let known = saved != 0 ? saved : PairingStore.defaultPort(pairing)
         do {
-            return try await engine.install(ipa: ipa, pairing: pairing, ip: deviceIP, port: known, prompts: makePrompts(reuse: reuse))
-        } catch let error as EngineError where error.message.contains("Tunnel Remote Pairing") {
-            // Le port a peut-être changé (redémarrage) : on cherche par Bonjour.
+            return try await work(pairing, known)
+        } catch let error as EngineError where needed && error.message.contains("Tunnel Remote Pairing") {
             for port in await RemotePairingDiscovery.ports() where port != known {
                 append("Essai du port \(port)…")
-                if let result = try? await engine.install(ipa: ipa, pairing: pairing, ip: deviceIP, port: port, prompts: makePrompts(reuse: reuse)) {
+                if let result = try? await work(pairing, port) {
                     UserDefaults.standard.set(Int(port), forKey: "rpPort")
                     return result
                 }
@@ -627,14 +982,14 @@ final class AppModel: ObservableObject {
 
     var appsToRefresh: [SideloadedApp] {
         // Sideload Local lui-même est re-signé à part, en dernier.
-        apps.filter { app in !isSelf(app) && (app.expiresAt.map { refreshDate($0) <= Date() } ?? false) }
+        apps.filter { app in !isSelf(app) && app.hasIPA && (app.expiresAt.map { refreshDate($0) <= Date() } ?? false) }
     }
 
     var selfNeedsRefresh: Bool { selfExpiresAt.map { refreshDate($0) <= Date() } ?? false }
 
     /// Prochaine re-signature prévue (apps installées et Sideload Local).
     var nextAutoRefresh: Date? {
-        ([selfExpiresAt] + apps.map(\.expiresAt)).compactMap { $0 }.map(refreshDate).min()
+        ([selfExpiresAt] + apps.filter(\.hasIPA).map(\.expiresAt)).compactMap { $0 }.map(refreshDate).min()
     }
 
     /// Re-signe ce qui expire bientôt, puis Sideload Local lui-même en dernier
@@ -646,7 +1001,7 @@ final class AppModel: ObservableObject {
         }
         if trigger == .open, let last = lastAutoAttempt, Date().timeIntervalSince(last) < 15 * 60 { return true }
         guard !autoRunning, !isBusy else { lastAutoSummary = "Une opération est déjà en cours."; return false }
-        guard hasPairing, Credentials.email != nil else {
+        guard hasPairing, Credentials.email != nil || defaultCertificate != nil || apps.contains(where: { certificate(for: $0) != nil }) else {
             lastAutoSummary = "Importe le fichier d'appairage et connecte ton identifiant Apple d'abord."
             if trigger != .open { append(lastAutoSummary) }
             return false

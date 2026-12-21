@@ -5,6 +5,7 @@
 //! - signature de l'IPA, puis installation par AFC + installation_proxy à
 //!   travers RSD (seul chemin accepté par le réseau depuis iOS 27).
 
+pub mod custom;
 pub mod ffi;
 pub mod journal;
 
@@ -14,6 +15,8 @@ use std::{net::SocketAddr, path::PathBuf, time::Duration};
 
 use idevice::{
     installation_proxy::InstallationProxyClient,
+    misagent::MisagentClient,
+    springboardservices::SpringBoardServicesClient,
     remote_pairing::{RemotePairingClient, RpPairingFile, RpPairingSocket, connect_tls_psk_tunnel_native},
     rsd::RsdHandshake,
     tcp::handle::AdapterHandle,
@@ -148,6 +151,163 @@ impl Tunnel {
         list.sort();
         Ok(list)
     }
+
+    /// Apps déjà signées et installées sur l'iPhone (Sideloadly, AltStore, autre
+    /// Sideload Local, certificat de développeur…), avec la date d'expiration de leur
+    /// profil. Les icônes sont écrites dans `icons_dir/<identifiant>.png`.
+    pub async fn signed_apps(&mut self, icons_dir: Option<&std::path::Path>) -> Result<Vec<DeviceApp>> {
+        let mut proxy = InstallationProxyClient::connect_rsd(&mut self.adapter, &mut self.handshake)
+            .await
+            .map_err(|e| err("Service d'installation", e))?;
+        let apps = proxy.get_apps(Some("User"), None).await.map_err(|e| err("Liste des apps", e))?;
+        drop(proxy);
+
+        // Profils installés : (identifiant d'app sans l'équipe, expiration, équipe).
+        let mut profiles: Vec<(String, plist::Date, String)> = Vec::new();
+        match MisagentClient::connect_rsd(&mut self.adapter, &mut self.handshake).await {
+            Ok(mut mis) => match mis.copy_all().await {
+                Ok(list) => {
+                    for data in list {
+                        let Ok(p) = apple_codesign_quick::ProvisioningProfile::parse(&data) else { continue };
+                        let Some(date) = p.plist().get("ExpirationDate").and_then(|v| v.as_date()) else { continue };
+                        let full = p.entitlements().get("application-identifier").and_then(|v| v.as_string()).unwrap_or("");
+                        let team = p.team_id().to_string();
+                        let id = full.strip_prefix(&format!("{team}.")).unwrap_or(full).to_string();
+                        profiles.push((id, date, team));
+                    }
+                    info!("{} profil(s) installé(s) sur l'iPhone", profiles.len());
+                }
+                Err(e) => warn!("Profils de l'iPhone illisibles : {e}"),
+            },
+            Err(e) => warn!("Service des profils indisponible : {e}"),
+        }
+
+        let mut found: Vec<DeviceApp> = Vec::new();
+        for (bundle_id, info) in apps {
+            let Some(d) = info.as_dictionary() else { continue };
+            let text = |k: &str| d.get(k).and_then(|v| v.as_string()).unwrap_or("").to_string();
+            let signer = text("SignerIdentity");
+            // Apps de l'App Store / TestFlight : signées par Apple, rien à re-signer.
+            if signer.is_empty() || signer.starts_with("Apple iPhone OS Application Signing") || d.contains_key("ApplicationDSID") {
+                continue;
+            }
+            // Profil exact d'abord, sinon un profil générique (« com.x.* » ou « * »).
+            let exact = profiles.iter().filter(|(id, _, _)| *id == bundle_id).max_by_key(|(_, date, _)| std::time::SystemTime::from(*date));
+            let wildcard = profiles
+                .iter()
+                .filter(|(id, _, _)| id.strip_suffix('*').is_some_and(|p| bundle_id.starts_with(p)))
+                .max_by_key(|(_, date, _)| std::time::SystemTime::from(*date));
+            let profile = exact.or(wildcard);
+            let name = d
+                .get("CFBundleDisplayName")
+                .or_else(|| d.get("CFBundleName"))
+                .and_then(|v| v.as_string())
+                .unwrap_or(&bundle_id)
+                .to_string();
+            found.push(DeviceApp {
+                name,
+                version: text("CFBundleShortVersionString"),
+                signer,
+                expires: profile.map(|(_, date, _)| date.to_xml_format()).unwrap_or_default(),
+                team: profile.map(|(_, _, t)| t.clone()).unwrap_or_default(),
+                bundle_id,
+            });
+        }
+        found.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+        info!("{} app(s) signée(s) trouvée(s) sur l'iPhone", found.len());
+
+        if let Some(dir) = icons_dir {
+            let _ = std::fs::create_dir_all(dir);
+            if let Ok(mut sb) = SpringBoardServicesClient::connect_rsd(&mut self.adapter, &mut self.handshake).await {
+                for app in &found {
+                    if let Ok(png) = sb.get_icon_pngdata(app.bundle_id.clone()).await {
+                        let _ = std::fs::write(dir.join(format!("{}.png", app.bundle_id)), png);
+                    }
+                }
+            }
+        }
+        Ok(found)
+    }
+}
+
+/// App signée trouvée sur l'iPhone.
+pub struct DeviceApp {
+    pub bundle_id: String,
+    pub name: String,
+    pub version: String,
+    /// Certificat qui l'a signée (ex. « Apple Development: … »).
+    pub signer: String,
+    /// Expiration de son profil (AAAA-MM-JJTHH:MM:SSZ), vide si inconnue.
+    pub expires: String,
+    pub team: String,
+}
+
+/// Où va l'app signée : installée sur l'iPhone, ou enregistrée comme IPA.
+pub enum Destination<'a> {
+    Install(&'a mut Tunnel),
+    Export(PathBuf),
+}
+
+/// Installe le dossier .app signé, ou l'enregistre en IPA.
+async fn deliver(destination: Destination<'_>, signed: &std::path::Path, progress: &(impl Fn(&str, f64) + Send + Sync)) -> Result<()> {
+    match destination {
+        Destination::Install(tunnel) => {
+            progress("Envoi vers l'iPhone…", 0.4);
+            isideload::sideload::install::install_app_rsd(&mut tunnel.adapter, &mut tunnel.handshake, signed, |p| {
+                progress(if p < 70 { "Envoi vers l'iPhone…" } else { "Installation…" }, 0.4 + 0.6 * (p as f64 / 100.0));
+            })
+            .await
+            .map_err(|e| err("Installation", format!("{e:?}")))?;
+            progress("Installée", 1.0);
+        }
+        Destination::Export(path) => {
+            progress("Création de l'IPA signée…", 0.6);
+            zip_app(signed, &path).map_err(|e| err("Création de l'IPA", e))?;
+            info!("IPA signée enregistrée : {}", path.display());
+            progress("Signée", 1.0);
+        }
+    }
+    Ok(())
+}
+
+/// Écrit `Payload/<app>.app` dans une IPA, en gardant les droits d'exécution et les liens.
+pub fn zip_app(app: &std::path::Path, dest: &std::path::Path) -> std::io::Result<()> {
+    use std::io::Write;
+    if let Some(parent) = dest.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let tmp = dest.with_extension("ipa.part");
+    let mut zip = zip::ZipWriter::new(std::fs::File::create(&tmp)?);
+    let root = PathBuf::from("Payload").join(app.file_name().unwrap_or_default());
+    let mut stack = vec![(app.to_path_buf(), root)];
+    let to_io = |e: zip::result::ZipError| std::io::Error::other(e.to_string());
+    while let Some((dir, name)) = stack.pop() {
+        let base = zip::write::SimpleFileOptions::default();
+        zip.add_directory(format!("{}/", name.to_string_lossy()), base.unix_permissions(0o755)).map_err(to_io)?;
+        for entry in std::fs::read_dir(&dir)? {
+            let entry = entry?;
+            let path = entry.path();
+            let inner = name.join(entry.file_name());
+            let meta = std::fs::symlink_metadata(&path)?;
+            if meta.file_type().is_symlink() {
+                let target = std::fs::read_link(&path)?;
+                zip.add_symlink(inner.to_string_lossy(), target.to_string_lossy(), base).map_err(to_io)?;
+            } else if meta.is_dir() {
+                stack.push((path, inner));
+            } else {
+                #[cfg(unix)]
+                let mode = std::os::unix::fs::PermissionsExt::mode(&meta.permissions()) & 0o777;
+                #[cfg(not(unix))]
+                let mode = 0o644;
+                let options = base.compression_method(zip::CompressionMethod::Deflated).unix_permissions(mode.max(0o644));
+                zip.start_file(inner.to_string_lossy(), options).map_err(to_io)?;
+                let mut file = std::fs::File::open(&path)?;
+                std::io::copy(&mut file, &mut zip)?;
+            }
+        }
+    }
+    zip.finish().map_err(to_io)?.flush()?;
+    std::fs::rename(tmp, dest)
 }
 
 /// Identifiant d'app déjà créé sur le compte (proposé quand il n'en reste plus).
@@ -191,6 +351,8 @@ pub fn normalize_apple_id(email: &str) -> String {
 pub struct InstalledApp {
     pub bundle_id: String,
     pub name: String,
+    /// Expiration du profil s'il est connu (certificat importé), sinon vide.
+    pub expires: String,
 }
 
 /// Session : compte Apple connecté + dossier de données (certificat, anisette).
@@ -308,10 +470,11 @@ impl Engine {
         prepare_app(ipa, &self.data_dir, Some(bundle_id))
     }
 
-    /// Signe l'IPA avec l'identifiant Apple puis l'installe à travers le tunnel.
+    /// Signe l'IPA avec l'identifiant Apple puis l'installe à travers le tunnel
+    /// (ou l'enregistre en IPA signée).
     pub async fn sign_and_install(
         &mut self,
-        tunnel: &mut Tunnel,
+        destination: Destination<'_>,
         pairing: &DevicePairing,
         ipa: PathBuf,
         progress: impl Fn(&str, f64) + Send + Sync,
@@ -319,7 +482,7 @@ impl Engine {
         choose_app_id: impl Fn(&[AppIdChoice]) -> Option<String>,
     ) -> Result<InstalledApp> {
         let work = self.data_dir.join("rebundled");
-        let result = self.sign_and_install_inner(tunnel, pairing, ipa, progress, max_certs, choose_app_id).await;
+        let result = self.sign_and_install_inner(destination, pairing, ipa, progress, max_certs, choose_app_id).await;
         // Copie de travail (IPA extraite), qu'il y ait réussi ou échec.
         let _ = std::fs::remove_dir_all(work);
         result
@@ -327,7 +490,7 @@ impl Engine {
 
     async fn sign_and_install_inner(
         &mut self,
-        tunnel: &mut Tunnel,
+        destination: Destination<'_>,
         pairing: &DevicePairing,
         ipa: PathBuf,
         progress: impl Fn(&str, f64) + Send + Sync,
@@ -411,16 +574,38 @@ impl Engine {
 
         let (bundle_id, name) = read_bundle_info(&signed);
         info!("Signée : {bundle_id} ({name})");
-        progress("Envoi vers l'iPhone…", 0.4);
-        isideload::sideload::install::install_app_rsd(&mut tunnel.adapter, &mut tunnel.handshake, &signed, |p| {
-            progress(if p < 70 { "Envoi vers l'iPhone…" } else { "Installation…" }, 0.4 + 0.6 * (p as f64 / 100.0));
-        })
-        .await
-        .map_err(|e| err("Installation", format!("{e:?}")))?;
+        let result = deliver(destination, &signed, &progress).await;
         let _ = std::fs::remove_dir_all(&signed);
-        info!("Installée : {bundle_id}");
-        progress("Installée", 1.0);
-        Ok(InstalledApp { bundle_id, name })
+        result?;
+        info!("Terminé : {bundle_id}");
+        Ok(InstalledApp { bundle_id, name, expires: String::new() })
+    }
+
+    /// Signe avec un certificat importé (.p12 + .mobileprovision) : pas besoin
+    /// d'identifiant Apple. `wanted_bundle_id` : identifiant à garder si le profil
+    /// le permet (pour remplacer une app déjà installée).
+    pub async fn sign_custom(
+        &mut self,
+        destination: Destination<'_>,
+        pairing: &DevicePairing,
+        ipa: PathBuf,
+        identity: &custom::CustomIdentity,
+        wanted_bundle_id: Option<&str>,
+        progress: impl Fn(&str, f64) + Send + Sync,
+    ) -> Result<InstalledApp> {
+        let work = self.data_dir.join("rebundled");
+        let result = async {
+            progress("Préparation…", 0.05);
+            let app = prepare_app(&ipa, &self.data_dir, None)?;
+            progress("Signature…", 0.15);
+            let bundle_id = custom::sign_app_dir(&app, identity, wanted_bundle_id, Some(&pairing.udid))?;
+            let (_, name) = read_bundle_info(&app);
+            deliver(destination, &app, &progress).await?;
+            Ok(InstalledApp { bundle_id, name, expires: custom::profile_expiration(&identity.profile).unwrap_or_default() })
+        }
+        .await;
+        let _ = std::fs::remove_dir_all(work);
+        result
     }
 }
 
@@ -522,7 +707,7 @@ fn has_watch_app(path: &std::path::Path) -> bool {
 
 /// Extrait l'app (si besoin), retire l'app Apple Watch et, si demandé, remplace
 /// l'identifiant (et le préfixe de ses extensions).
-fn prepare_app(path: &std::path::Path, data_dir: &std::path::Path, new_id: Option<&str>) -> Result<PathBuf> {
+pub(crate) fn prepare_app(path: &std::path::Path, data_dir: &std::path::Path, new_id: Option<&str>) -> Result<PathBuf> {
     // Déjà extraite par un appel précédent : on travaille sur place.
     let work = data_dir.join("rebundled");
     if path.starts_with(&work) {

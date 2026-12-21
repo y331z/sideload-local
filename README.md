@@ -4,7 +4,7 @@
 
 Installe des IPA sur ton iPhone **depuis l'iPhone lui-même**, sans ordinateur et sans jailbreak.
 
-Sideload Local signe l'IPA avec ton identifiant Apple, comme Sideloadly ou AltStore, puis l'installe à travers le tunnel local de LocalDevVPN. Il re-signe aussi tes apps (et lui-même) tous les 7 jours, toujours sans ordinateur.
+Sideload Local signe l'IPA avec ton identifiant Apple (ou un certificat que tu importes), comme Sideloadly ou AltStore, puis l'installe à travers le tunnel local de LocalDevVPN. Il re-signe aussi tes apps (et lui-même) tous les 7 jours, toujours sans ordinateur.
 
 **[⬇️ Télécharger la dernière version](../../releases/latest)**
 
@@ -29,11 +29,14 @@ Sideload Local signe l'IPA avec ton identifiant Apple, comme Sideloadly ou AltSt
 ## Utilisation
 
 - **Ajouter une app** : bouton **+** dans l'onglet Apps, ou « Ouvrir avec Sideload Local » depuis Fichiers ou Safari sur un fichier `.ipa`.
+- **IPA sur l'iPhone** : les `.ipa` rangées dans Fichiers › Sur mon iPhone › **Sideload Local** (et dans les dossiers que tu ajoutes, par ex. Téléchargements : **+** › « Chercher les IPA dans un dossier ») apparaissent dans l'onglet Apps avec deux boutons : **Installer** (ajoute l'app à « Mes apps » et l'installe) et **Signer** (crée l'IPA signée dans Fichiers › Sur mon iPhone › Sideload Local › Signées, sans l'installer, à partager).
+- **Apps déjà signées** : Sideload Local détecte les apps déjà installées et signées sur l'iPhone (par Sideloadly, AltStore, un certificat…) et les ajoute à « Mes apps » avec la vraie date d'expiration de leur profil. Pour pouvoir les re-signer, ajoute leur IPA (touche longuement l'app › Ajouter l'IPA) ; si l'IPA est déjà dans Fichiers, elle est rattachée toute seule. La détection se fait à l'ouverture et en tirant la liste vers le bas (LocalDevVPN connecté).
+- **Certificat importé** (Compte › Signature) : au lieu de l'identifiant Apple, signe avec ton propre certificat (`.p12` + mot de passe + profil `.mobileprovision`) : compte développeur payant, certificat d'entreprise… L'iPhone doit être dans le profil (sauf profil d'entreprise). Choisis la signature par défaut, ou app par app (touche longuement une app). Avec un profil générique (`*`), l'app garde son identifiant ; avec un profil explicite, elle prend celui du profil et ses extensions sont retirées.
 - **Installer** puis, tous les 7 jours, **Re-signer**. L'IPA reste gardée dans l'app pour ça.
 - **Mettre à jour Sideload Local** : à l'ouverture, l'app regarde la dernière release de ce dépôt GitHub. S'il y a plus récent, une **bannière verte « Mise à jour disponible »** s'affiche en haut de « Mes apps ». Touche-la (ou Réglages › Mises à jour) : **Mettre à jour** télécharge la nouvelle version avec une barre d'avancée et un journal (erreurs comprises), puis **Redémarrer** l'installe par-dessus l'app sous le même identifiant. iOS ferme l'app : rouvre-la. Tu peux aussi ajouter une `SideloadLocal.ipa` avec **+**.
 - **Re-signer Sideload Local** : bouton dans l'onglet Apps. iOS ferme l'app pendant la mise à jour, c'est normal.
 - **Re-signature automatique** (Réglages) : tes apps, puis Sideload Local lui-même, sont re-signées toutes seules avant d'expirer. Voir ci-dessous.
-- **Compte › Identifiants d'app** et **Compte › Certificats** : voir et gérer ce qu'Apple a enregistré sur ton compte.
+- **Compte › Identifiants d'app** et **Compte › Certificats** : voir et gérer ce qu'Apple a enregistré sur ton compte. **Compte › Certificats importés** : tes certificats `.p12`.
 - **Journal** (Compte ou Réglages) : tout ce que fait l'app, à partager en cas de problème. Il ne contient ni mot de passe ni jeton.
 
 ## Re-signature automatique
@@ -58,11 +61,12 @@ Les apps sont re-signées d'abord, Sideload Local en dernier (iOS ferme l'app pe
 | 3 apps installées à la fois | Message clair si l'iPhone refuse une 4e app. |
 | 10 identifiants d'app créés par période de 7 jours | Quand il n'en reste plus, propose d'installer l'app sous un identifiant déjà créé. Supprimer un identifiant ne rend **pas** la place tout de suite. |
 | 2 certificats | Demande lequel révoquer s'il faut en créer un nouveau. Révoquer un certificat empêche de s'ouvrir les apps signées avec lui (par exemple via Sideloadly). |
-| Profils valables 7 jours | Bouton Re-signer, sans ordinateur. |
+| Profils valables 7 jours | Bouton Re-signer, sans ordinateur. Ou importe un certificat payant (profil d'un an). |
 
 ## Confidentialité
 
 - Le mot de passe de ton identifiant Apple est envoyé **uniquement à Apple** et gardé dans le **trousseau de l'iPhone** (jamais dans un fichier, jamais dans l'IPA).
+- Un certificat importé (`.p12` et profil) reste dans l'app, protégé par iOS ; son mot de passe va dans le trousseau. Il n'est envoyé nulle part.
 - Le serveur **anisette** (par défaut `https://ani.iloader.app`, modifiable dans Réglages) fournit les identifiants de « machine » qu'Apple demande à la connexion. Il ne reçoit jamais ton mot de passe.
 - `GPSLocal-iPhone.plist` contient une clé privée d'appairage : ne le partage avec personne.
 
@@ -75,6 +79,9 @@ Les apps sont re-signées d'abord, Sideload Local en dernier (iOS ferme l'app pe
 | `-22406` / mot de passe refusé | Vérifie le mot de passe. Depuis la version 1.1, l'e-mail est automatiquement mis en minuscules (une majuscule faisait refuser le mot de passe). |
 | `anisette` / `provision` | Le serveur anisette est bloqué (DNS chiffré, bloqueur, contrôle parental). Essaie un autre serveur dans Réglages, par exemple `https://ani.sidestore.io`. |
 | `PermissionDenied` | Réglages › Confidentialité et sécurité › Réseau local : autorise Sideload Local. |
+| `Certificat .p12 : mot de passe incorrect` | Retape le mot de passe choisi à l'export du `.p12`. |
+| `ce .p12 ne correspond pas au profil` | Le profil a été créé pour un autre certificat : télécharge le profil qui inclut ce certificat. |
+| `cet iPhone (…) n'est pas dans le profil` | Ajoute l'UDID de l'iPhone sur le compte développeur, télécharge à nouveau le profil et réimporte le certificat. |
 
 ## Compiler depuis le code source
 
@@ -94,6 +101,14 @@ Structure :
 - `Vendor/isideload/` : [isideload](https://github.com/nab138/isideload) (MIT), avec une connexion anisette plus robuste.
 
 ## Nouveautés
+
+### 1.7
+
+- **Certificats importés** : signe avec ton propre certificat (`.p12` + mot de passe + `.mobileprovision`) au lieu de l'identifiant Apple, par défaut ou app par app. Vérification à l'import (mot de passe, certificat du profil, iPhone dans le profil, expiration). Re-signature automatique selon l'expiration du profil.
+- **IPA sur l'iPhone** : les `.ipa` de Fichiers › Sur mon iPhone › Sideload Local (et des dossiers ajoutés) s'affichent dans l'onglet Apps avec **Installer** et **Signer** (IPA signée enregistrée dans Fichiers, à partager).
+- **Apps déjà signées** : détection des apps installées et signées sur l'iPhone (Sideloadly, AltStore, certificat…), ajoutées à « Mes apps » avec l'expiration de leur profil et leur icône.
+- Correction : re-signer (ou remplacer) une app installée sous un identifiant emprunté à une autre app la ré-installait comme une deuxième app (nouvel identifiant consommé, données perdues) dès qu'il restait des identifiants libres. Elle garde maintenant son identifiant.
+- Un message s'affiche quand on lance une installation alors qu'une autre est en cours (avant : rien ne se passait).
 
 ### 1.6
 

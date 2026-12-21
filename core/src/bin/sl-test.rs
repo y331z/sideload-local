@@ -1,6 +1,9 @@
 //! Outil de test sur Mac.
 //!   sl-test apps    <ip> <GPSLocal-iPhone.plist>
 //!   sl-test install <ip> <GPSLocal-iPhone.plist> <app.ipa> <identifiant Apple>
+//!   sl-test signed  <ip> <GPSLocal-iPhone.plist>               (apps déjà signées sur l'iPhone)
+//!   sl-test cert    <cert.p12> <profil.mobileprovision> [GPSLocal-iPhone.plist]
+//!   sl-test custom  <ip> <GPSLocal-iPhone.plist> <app.ipa> <cert.p12> <profil.mobileprovision> [sortie.ipa]
 //! Le mot de passe est demandé au clavier, sans écho, et n'est jamais affiché.
 use std::io::Write;
 
@@ -48,6 +51,17 @@ async fn main() {
                 println!("{} ({}) icône : {size} octets", info.name, info.bundle_id);
             }
             None => eprintln!("IPA illisible"),
+        }
+        return;
+    }
+    // sl-test cert <p12> <profil> [appairage] : vérifie un certificat importé.
+    if args.len() >= 4 && args[1] == "cert" {
+        let password = rpassword::prompt_password("Mot de passe du .p12 : ").unwrap();
+        let identity = custom::CustomIdentity { p12: std::fs::read(&args[2]).expect("p12"), password, profile: std::fs::read(&args[3]).expect("profil") };
+        let udid = args.get(4).and_then(|p| DevicePairing::parse(&std::fs::read(p).ok()?).ok()).map(|p| p.udid);
+        match custom::inspect(&identity, udid.as_deref()) {
+            Ok(i) => println!("OK {i:?}"),
+            Err(e) => eprintln!("ÉCHEC {e}"),
         }
         return;
     }
@@ -141,6 +155,26 @@ async fn main() {
         return;
     }
 
+    // Signature avec un certificat importé, puis installation (ou IPA signée si une sortie est donnée).
+    if args[1] == "custom" && args.len() >= 7 {
+        let password = rpassword::prompt_password("Mot de passe du .p12 : ").unwrap();
+        let identity = custom::CustomIdentity { p12: std::fs::read(&args[5]).expect("p12"), password, profile: std::fs::read(&args[6]).expect("profil") };
+        let ipa = std::path::PathBuf::from(&args[4]);
+        let progress = |step: &str, f: f64| println!("{:>3}%  {step}", (f * 100.0) as u32);
+        let result = match args.get(7) {
+            Some(out) => engine.sign_custom(Destination::Export(out.into()), &pairing, ipa, &identity, None, progress).await,
+            None => match open_tunnel(addr, &pairing.remote_pairing).await {
+                Ok(mut tunnel) => engine.sign_custom(Destination::Install(&mut tunnel), &pairing, ipa, &identity, None, progress).await,
+                Err(e) => Err(e),
+            },
+        };
+        match result {
+            Ok(app) => println!("OK {} ({}) — profil valable jusqu'au {}", app.name, app.bundle_id, app.expires),
+            Err(e) => eprintln!("ÉCHEC {e}"),
+        }
+        return;
+    }
+
     let mut tunnel = match open_tunnel(addr, &pairing.remote_pairing).await {
         Ok(t) => t,
         Err(e) => {
@@ -156,6 +190,15 @@ async fn main() {
                 println!("OK {} apps utilisateur, par ex. :", apps.len());
                 for (id, name) in apps.iter().take(5) {
                     println!("   {id}  {name}");
+                }
+            }
+            Err(e) => eprintln!("ÉCHEC {e}"),
+        },
+        "signed" => match tunnel.signed_apps(None).await {
+            Ok(apps) => {
+                println!("OK {} app(s) signée(s) :", apps.len());
+                for a in apps {
+                    println!("   {}  {} {}  [{}]  expire : {}", a.bundle_id, a.name, a.version, a.signer, if a.expires.is_empty() { "?" } else { &a.expires });
                 }
             }
             Err(e) => eprintln!("ÉCHEC {e}"),
@@ -178,7 +221,7 @@ async fn main() {
             });
             let ipa = std::path::PathBuf::from(args.get(4).expect("ipa"));
             match engine
-                .sign_and_install(&mut tunnel, &pairing, ipa, |step, f| println!("{:>3}%  {step}", (f * 100.0) as u32), certs, |ids| {
+                .sign_and_install(Destination::Install(&mut tunnel), &pairing, ipa, |step, f| println!("{:>3}%  {step}", (f * 100.0) as u32), certs, |ids| {
                     println!("Plus d'identifiant d'app disponible cette semaine. Identifiants existants :");
                     for (i, c) in ids.iter().enumerate() {
                         println!("  {} : {} ({}) — libéré le {}", i + 1, c.name, c.bundle_id, c.expires);

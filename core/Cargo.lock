@@ -2721,17 +2721,21 @@ checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
 
 [[package]]
 name = "sideload-core"
-version = "1.1.0"
+version = "1.7.0"
 dependencies = [
+ "apple-codesign-quick",
  "idevice",
  "isideload",
+ "isideload-p12-keystore",
  "plist",
  "rootcause",
  "rpassword",
+ "rsa",
  "rustls",
  "tokio",
  "tracing",
  "tracing-subscriber",
+ "x509-cert 0.2.5",
  "zip",
 ]
 

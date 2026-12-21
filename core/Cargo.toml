@@ -1,6 +1,6 @@
 [package]
 name = "sideload-core"
-version = "1.1.0"
+version = "1.7.0"
 edition = "2024"
 license = "MIT"
 description = "Cœur de Sideload Local : connexion Apple ID, signature et installation d'IPA via le tunnel Remote Pairing"
@@ -17,7 +17,7 @@ cli = ["dep:rpassword"]
 
 [dependencies]
 isideload = { git = "https://github.com/nab138/isideload", rev = "aa13fece9b77eee5f16c682a1e36d3306a9befc9", default-features = false, features = ["install", "fs-storage", "tokio-mt"] }
-idevice = { version = "0.1.68", default-features = false, features = ["ring", "remote_pairing", "rsd", "tunnel_tcp_stack", "afc", "installation_proxy"] }
+idevice = { version = "0.1.68", default-features = false, features = ["ring", "remote_pairing", "rsd", "tunnel_tcp_stack", "afc", "installation_proxy", "misagent", "springboardservices"] }
 tokio = { version = "1", features = ["rt-multi-thread", "net", "time", "macros"] }
 zip = { version = "9.9", default-features = false, features = ["deflate"] }
 tracing = "0.1"
@@ -26,6 +26,11 @@ plist = "1.10"
 rustls = { version = "0.23", default-features = false, features = ["ring", "tls12", "std"] }
 rootcause = "0.13.0"
 rpassword = { version = "7", optional = true }
+# Signature avec un certificat importé (.p12 + .mobileprovision) : mêmes versions qu'isideload.
+apple-codesign-quick = "0.1.0"
+p12-keystore = { version = "0.3.0-rc4", package = "isideload-p12-keystore" }
+x509-cert = "0.2.5"
+rsa = "0.9.9"
 
 [profile.release]
 opt-level = "s"

@@ -25,6 +25,7 @@ struct SideloadLocalApp: App {
             .environmentObject(model)
             .onOpenURL { url in if url.pathExtension.lowercased() == "ipa" { model.importIPA(url) } }
             .sheet(item: $model.prompt) { prompt in PromptView(prompt: prompt) }
+            .sheet(item: $model.signedExport) { export in SignedExportView(export: export) }
             .alert("Cette app est déjà dans tes apps", isPresented: Binding(get: { model.duplicate != nil && model.prompt == nil },
                                                                            set: { _ in }),
                    presenting: model.duplicate) { dup in
@@ -51,8 +52,10 @@ struct SideloadLocalApp: App {
             .onChange(of: scenePhase) { _, phase in
                 switch phase {
                 case .active: Task {
+                    await model.scanIPAs()
                     await model.checkForUpdate()
                     await model.autoRefreshNow(.open)
+                    await model.detectInstalledApps(manual: false)
                 }
                 case .background: model.scheduleBackgroundRefresh()
                 default: break
@@ -91,9 +94,21 @@ struct SideloadLocalShortcuts: AppShortcutsProvider {
 
 // MARK: - Apps
 
+/// Ce que le sélecteur de fichiers de l'onglet Apps doit importer.
+enum AppsImport {
+    case ipa, folder, attach(SideloadedApp)
+}
+
 struct AppsView: View {
     @EnvironmentObject private var model: AppModel
-    @State private var importing = false
+    /// Ce que le sélecteur importe : gardé tel quel jusqu'à l'ouverture suivante.
+    @State private var importTarget: AppsImport = .ipa
+    @State private var showingImporter = false
+
+    private func open(_ target: AppsImport) {
+        importTarget = target
+        showingImporter = true
+    }
 
     var body: some View {
         NavigationStack {
@@ -110,14 +125,16 @@ struct AppsView: View {
                         Text("Ajoute une IPA avec le bouton +, ou ouvre un fichier .ipa avec Sideload Local depuis Fichiers ou Safari.")
                             .foregroundStyle(.secondary)
                     }
-                    ForEach(model.apps) { app in AppRow(app: app) }
+                    ForEach(model.apps) { app in AppRow(app: app) { open(.attach(app)) } }
                         .onDelete { indexes in indexes.map { model.apps[$0] }.forEach(model.remove) }
                         .deleteDisabled(model.isBusy)
                 } header: {
                     Text("Mes apps")
                 } footer: {
-                    Text("Avec un identifiant Apple gratuit : 3 apps à la fois, à re-signer tous les 7 jours. LocalDevVPN doit être connecté.")
+                    Text("Avec un identifiant Apple gratuit : 3 apps à la fois, à re-signer tous les 7 jours. Avec un certificat importé : selon son profil. LocalDevVPN doit être connecté. Touche longuement une app pour choisir sa signature ou créer une IPA signée.")
                 }
+                FoundIPAsSection(open: open)
+                DeviceAppsSection()
                 Section("Sideload Local") {
                     Button {
                         Task { await model.refreshSelf() }
@@ -125,7 +142,7 @@ struct AppsView: View {
                         HStack(spacing: 12) {
                         AppIconView(url: Bundle.main.url(forResource: "AppIcon60x60@2x", withExtension: "png"))
                         VStack(alignment: .leading) {
-                            Text("Re-signer Sideload Local (7 jours)")
+                            Text("Re-signer Sideload Local")
                             if let date = model.selfExpiresAt {
                                 Text("Expire \(date.formatted(.relative(presentation: .named)))").font(.caption).foregroundStyle(.secondary)
                             }
@@ -143,12 +160,123 @@ struct AppsView: View {
                 }
             }
             .navigationTitle("Sideload Local")
+            .refreshable {
+                await model.scanIPAs()
+                await model.detectInstalledApps(manual: true)
+            }
             .toolbar {
-                Button { importing = true } label: { Image(systemName: "plus") }.disabled(model.isBusy)
+                Menu {
+                    Button { open(.ipa) } label: { Label("Ajouter une IPA…", systemImage: "doc.badge.plus") }
+                    Button { open(.folder) } label: { Label("Chercher les IPA dans un dossier…", systemImage: "folder.badge.plus") }
+                    Button { Task { await model.detectInstalledApps(manual: true) } } label: {
+                        Label("Détecter les apps signées de l'iPhone", systemImage: "iphone.and.arrow.forward")
+                    }
+                } label: { Image(systemName: "plus") }
+                .disabled(model.isBusy)
             }
-            .fileImporter(isPresented: $importing, allowedContentTypes: [.ipa, .zip, .data]) { result in
-                if case let .success(url) = result { model.importIPA(url) }
+            .fileImporter(isPresented: $showingImporter, allowedContentTypes: importingFolder ? [.folder] : [.ipa, .zip, .data]) { result in
+                guard case let .success(url) = result else { return }
+                switch importTarget {
+                case .ipa: model.importIPA(url)
+                case .folder: model.addIPAFolder(url)
+                case .attach(let app): model.attachIPA(url, to: app)
+                }
             }
+        }
+    }
+
+    private var importingFolder: Bool {
+        if case .folder = importTarget { return true }
+        return false
+    }
+}
+
+/// IPA trouvées dans Fichiers : « Installer » ou « Signer ».
+struct FoundIPAsSection: View {
+    @EnvironmentObject private var model: AppModel
+    let open: (AppsImport) -> Void
+
+    var body: some View {
+        Section {
+            if model.foundIPAs.isEmpty {
+                Text(model.scanningIPAs ? "Recherche des IPA…" : "Aucune IPA trouvée. Range tes fichiers .ipa dans Fichiers › Sur mon iPhone › Sideload Local, ou ajoute un dossier (Téléchargements…).")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+            ForEach(model.foundIPAs) { ipa in FoundIPARow(ipa: ipa) }
+            Button { open(.folder) } label: { Label("Chercher dans un autre dossier…", systemImage: "folder.badge.plus") }
+                .disabled(model.isBusy)
+        } header: {
+            HStack {
+                Text("IPA sur l'iPhone")
+                Spacer()
+                if model.scanningIPAs { ProgressView().controlSize(.small) }
+            }
+        } footer: {
+            Text("« Installer » ajoute l'app à Mes apps et l'installe. « Signer » crée une IPA signée (\(model.defaultCertificate.map { "certificat \($0.title)" } ?? "identifiant Apple")) dans Fichiers › Sur mon iPhone › Sideload Local › Signées, sans l'installer.")
+        }
+    }
+}
+
+struct FoundIPARow: View {
+    @EnvironmentObject private var model: AppModel
+    let ipa: FoundIPA
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 12) {
+                AppIconView(url: ipa.iconURL, size: 40)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(ipa.name).font(.subheadline.weight(.semibold)).lineLimit(1)
+                    Text([ipa.folder, ByteCountFormatter.string(fromByteCount: ipa.size, countStyle: .file),
+                          model.isInLibrary(ipa) ? "déjà dans Mes apps" : nil].compactMap { $0 }.joined(separator: " · "))
+                        .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                }
+            }
+            HStack {
+                Button("Installer") { model.installFound(ipa) }
+                    .buttonStyle(.borderedProminent)
+                Button {
+                    Task { await model.signFound(ipa) }
+                } label: {
+                    if model.signingFound == ipa.id { ProgressView().controlSize(.small) } else { Text("Signer") }
+                }
+                .buttonStyle(.bordered)
+                Spacer()
+            }
+            .disabled(model.isBusy)
+            .controlSize(.small)
+            if model.signingFound == ipa.id {
+                ProgressView(value: model.progress) { Text(model.step).font(.caption) }
+            }
+        }
+        .padding(.vertical, 2)
+    }
+}
+
+/// Apps signées trouvées sur l'iPhone (Sideloadly, AltStore, certificat…).
+struct DeviceAppsSection: View {
+    @EnvironmentObject private var model: AppModel
+
+    var body: some View {
+        Section {
+            Button {
+                Task { await model.detectInstalledApps(manual: true) }
+            } label: {
+                HStack {
+                    Label("Détecter les apps signées de l'iPhone", systemImage: "iphone.and.arrow.forward")
+                    Spacer()
+                    if model.detectingApps { ProgressView().controlSize(.small) }
+                }
+            }
+            .disabled(model.isBusy)
+            if !model.deviceSummary.isEmpty {
+                Text(model.deviceSummary).font(.caption).foregroundStyle(.secondary)
+            }
+        } header: {
+            Text("Apps déjà signées")
+        } footer: {
+            Text("Les apps déjà installées et signées sur l'iPhone (par Sideloadly, AltStore ou un certificat) sont ajoutées à Mes apps avec leur date d'expiration. Pour les re-signer, ajoute leur IPA (touche longuement l'app). LocalDevVPN doit être connecté.")
         }
     }
 }
@@ -156,6 +284,8 @@ struct AppsView: View {
 struct AppRow: View {
     @EnvironmentObject private var model: AppModel
     let app: SideloadedApp
+    /// Ouvre le sélecteur de fichiers pour ajouter l'IPA de cette app.
+    var attachIPA: () -> Void = {}
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -165,26 +295,86 @@ struct AppRow: View {
                     Text(app.name).font(.headline)
                     if let expires = app.expiresAt {
                         Text(expires < Date() ? "Expirée : re-signe-la"
-                             : model.autoRefresh ? "Expire \(expires.formatted(.relative(presentation: .named))) · re-signée auto \(model.refreshDate(expires).formatted(.relative(presentation: .named)))"
+                             : model.autoRefresh && app.hasIPA ? "Expire \(expires.formatted(.relative(presentation: .named))) · re-signée auto \(model.refreshDate(expires).formatted(.relative(presentation: .named)))"
                              : "Expire \(expires.formatted(.relative(presentation: .named)))")
                             .font(.caption)
                             .foregroundStyle(expires < Date().addingTimeInterval(24 * 3600) ? .red : .secondary)
                     } else {
-                        Text("Pas encore installée").font(.caption).foregroundStyle(.secondary)
+                        Text(app.isInstalled ? "Sur l'iPhone" : "Pas encore installée").font(.caption).foregroundStyle(.secondary)
                     }
+                    Text(subtitle).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
                 }
                 Spacer()
-                Button(app.installedAt == nil ? "Installer" : "Re-signer") {
-                    Task { await model.install(app) }
+                if app.hasIPA {
+                    Button(app.isInstalled ? "Re-signer" : "Installer") {
+                        Task { await model.install(app) }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(model.isBusy)
+                } else {
+                    Button("Ajouter l'IPA", action: attachIPA)
+                        .buttonStyle(.bordered)
+                        .disabled(model.isBusy)
                 }
-                .buttonStyle(.borderedProminent)
-                .disabled(model.isBusy)
             }
             if model.busyApp == app.id {
                 ProgressView(value: model.progress) { Text(model.step).font(.caption) }
             }
         }
         .padding(.vertical, 2)
+        .contextMenu {
+            Picker("Signer avec", selection: Binding(get: { model.certificate(for: app)?.id.uuidString ?? "apple" },
+                                                     set: { model.setSigner($0, for: app) })) {
+                Label("Identifiant Apple", systemImage: "person.crop.circle").tag("apple")
+                ForEach(model.importedCertificates) { cert in
+                    Label(cert.title, systemImage: "checkmark.seal").tag(cert.id.uuidString)
+                }
+            }
+            .pickerStyle(.menu)
+            if app.hasIPA {
+                Button { Task { await model.install(app) } } label: {
+                    Label(app.isInstalled ? "Re-signer et installer" : "Installer", systemImage: "arrow.down.app")
+                }
+                Button { Task { await model.exportSigned(app) } } label: {
+                    Label("Signer (créer l'IPA signée)", systemImage: "signature")
+                }
+            }
+            Button(action: attachIPA) {
+                Label(app.hasIPA ? "Remplacer l'IPA…" : "Ajouter l'IPA…", systemImage: "doc.badge.plus")
+            }
+        }
+    }
+
+    private var subtitle: String {
+        var parts = [model.signerName(for: app)]
+        if !app.hasIPA { parts.append("IPA à ajouter pour re-signer") }
+        else if app.onDevice == true, app.installedAt == nil, let signer = app.deviceSigner { parts.append("signée par \(signer)") }
+        return parts.joined(separator: " · ")
+    }
+}
+
+/// IPA signée par « Signer » : où la trouver, et la partager.
+struct SignedExportView: View {
+    let export: SignedExport
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 18) {
+                Image(systemName: "checkmark.seal.fill").font(.system(size: 56)).foregroundStyle(.green)
+                Text("« \(export.name) » est signée").font(.title3.bold()).multilineTextAlignment(.center)
+                Text("Elle est dans Fichiers › Sur mon iPhone › Sideload Local › Signées › \(export.url.lastPathComponent)")
+                    .font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                ShareLink(item: export.url) {
+                    Label("Partager l'IPA signée", systemImage: "square.and.arrow.up").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                Spacer()
+            }
+            .padding(24)
+            .toolbar { Button("OK") { dismiss() } }
+        }
+        .presentationDetents([.medium])
     }
 }
 
@@ -221,6 +411,7 @@ struct AccountView: View {
     var body: some View {
         NavigationStack {
             Form {
+                SigningSection()
                 if let id = model.appleID {
                     Section {
                         LabeledContent("Identifiant Apple", value: id)
@@ -241,6 +432,163 @@ struct AccountView: View {
                 }
             }
             .navigationTitle("Compte")
+        }
+    }
+}
+
+/// Choix de la signature : identifiant Apple ou certificat importé.
+struct SigningSection: View {
+    @EnvironmentObject private var model: AppModel
+
+    var body: some View {
+        Section {
+            Picker("Signer avec", selection: $model.defaultSigner) {
+                Text("Identifiant Apple").tag("apple")
+                ForEach(model.importedCertificates) { cert in
+                    Text(cert.title).tag(cert.id.uuidString)
+                }
+            }
+            NavigationLink {
+                ImportedCertificatesView()
+            } label: {
+                LabeledContent {
+                    Text("\(model.importedCertificates.count)")
+                } label: {
+                    Label("Certificats importés (.p12)", systemImage: "checkmark.seal")
+                }
+            }
+        } header: {
+            Text("Signature")
+        } footer: {
+            Text(model.defaultCertificate == nil
+                 ? "Les nouvelles apps sont signées avec ton identifiant Apple (certificat gratuit, 7 jours). Tu peux aussi importer un autre certificat (.p12 + .mobileprovision) : compte développeur payant, entreprise…"
+                 : "Les nouvelles apps sont signées avec le certificat importé, sans identifiant Apple. Chaque app garde la signature choisie (touche longuement une app pour la changer).")
+        }
+    }
+}
+
+/// Liste des certificats importés.
+struct ImportedCertificatesView: View {
+    @EnvironmentObject private var model: AppModel
+    @State private var adding = false
+    @State private var pending: ImportedCertificate?
+
+    var body: some View {
+        List {
+            Section {
+                Button { adding = true } label: { Label("Importer un certificat…", systemImage: "plus.circle.fill") }
+            } footer: {
+                Text("Il faut le certificat (.p12) avec son mot de passe, et le profil (.mobileprovision) qui contient cet iPhone (ou un profil d'entreprise). Le mot de passe est gardé dans le trousseau de l'iPhone.")
+            }
+            if !model.importedCertificates.isEmpty {
+                Section("Certificats (\(model.importedCertificates.count))") {
+                    ForEach(model.importedCertificates) { cert in
+                        CertificateDetails(cert: cert, isDefault: model.defaultSigner == cert.id.uuidString)
+                            .swipeActions {
+                                Button("Supprimer", role: .destructive) { pending = cert }
+                            }
+                            .contextMenu {
+                                Button { model.defaultSigner = cert.id.uuidString } label: { Label("Signer avec par défaut", systemImage: "checkmark") }
+                                Button(role: .destructive) { pending = cert } label: { Label("Supprimer", systemImage: "trash") }
+                            }
+                    }
+                }
+            }
+        }
+        .navigationTitle("Certificats importés")
+        .sheet(isPresented: $adding) { ImportCertificateView() }
+        .confirmationDialog("Supprimer ce certificat de Sideload Local ?", isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } }),
+                            titleVisibility: .visible, presenting: pending) { cert in
+            Button("Supprimer « \(cert.title) »", role: .destructive) { model.removeCertificate(cert) }
+        } message: { _ in
+            Text("Les apps déjà installées avec continuent de marcher jusqu'à l'expiration de leur profil. Elles seront ensuite re-signées avec ton identifiant Apple.")
+        }
+    }
+}
+
+struct CertificateDetails: View {
+    let cert: ImportedCertificate
+    var isDefault = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack {
+                Text(cert.title).font(.headline)
+                if isDefault { Text("par défaut").font(.caption2.bold()).padding(.horizontal, 6).padding(.vertical, 2).background(Capsule().fill(.green.opacity(0.2))) }
+            }
+            Text(cert.name).font(.caption).foregroundStyle(.secondary)
+            Text("Profil « \(cert.profileName) » · \(cert.isWildcard ? "toutes les apps (\(cert.appID))" : cert.appID)")
+                .font(.caption).foregroundStyle(.secondary)
+            Text(cert.allDevices ? "Entreprise : tous les iPhone" : "iPhone enregistrés dans le profil")
+                .font(.caption).foregroundStyle(.secondary)
+            if let expires = cert.expires {
+                Text(cert.isExpired ? "Expiré le \(expires.formatted(date: .long, time: .omitted))" : "Valable jusqu'au \(expires.formatted(date: .long, time: .omitted))")
+                    .font(.caption).foregroundStyle(cert.isExpired ? .red : .secondary)
+            }
+        }
+        .padding(.vertical, 2)
+    }
+}
+
+/// Import d'un certificat : .p12, mot de passe, .mobileprovision.
+struct ImportCertificateView: View {
+    @EnvironmentObject private var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+    private enum Pick { case p12, profile }
+    @State private var picking: Pick = .p12
+    @State private var showingPicker = false
+    @State private var p12: URL?
+    @State private var profile: URL?
+    @State private var password = ""
+    @State private var error: String?
+    @State private var warning: String?
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    Button { picking = .p12; showingPicker = true } label: {
+                        LabeledContent("Certificat (.p12)", value: p12?.lastPathComponent ?? "Choisir…")
+                    }
+                    SecureField("Mot de passe du .p12", text: $password)
+                        .textContentType(.password)
+                    Button { picking = .profile; showingPicker = true } label: {
+                        LabeledContent("Profil (.mobileprovision)", value: profile?.lastPathComponent ?? "Choisir…")
+                    }
+                } footer: {
+                    Text("Exporte le certificat avec sa clé privée en .p12 (Trousseau sur Mac), et télécharge le profil sur developer.apple.com. Le mot de passe peut être vide s'il n'y en a pas.")
+                }
+                if let error {
+                    Section { Label(error, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red).font(.callout) }
+                }
+                if let warning {
+                    Section { Label(warning, systemImage: "exclamationmark.triangle").foregroundStyle(.orange).font(.callout) }
+                }
+            }
+            .navigationTitle("Importer un certificat")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button(warning == nil ? "Annuler" : "OK") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Importer") { submit() }.disabled(p12 == nil || profile == nil || warning != nil)
+                }
+            }
+            .fileImporter(isPresented: $showingPicker, allowedContentTypes: picking == .p12 ? [.pkcs12, .data, .item] : [.data, .item]) { result in
+                guard case let .success(url) = result else { return }
+                if picking == .p12 { p12 = url } else { profile = url }
+                error = nil
+            }
+        }
+    }
+
+    private func submit() {
+        guard let p12, let profile else { return }
+        do {
+            warning = try model.importCertificate(p12: p12, profile: profile, password: password)
+            password = ""
+            if warning == nil { dismiss() }
+        } catch {
+            self.error = error.localizedDescription
         }
     }
 }
@@ -337,6 +685,17 @@ struct SettingsView: View {
                     Text("Re-signature automatique")
                 } footer: {
                     Text("Les apps (puis Sideload Local lui-même) sont re-signées à l'ouverture de l'app et en arrière-plan quand iOS le permet. Pour une heure fixe : app Raccourcis › Automatisation › Heure de la journée › action « Re-signer les apps » › Exécuter immédiatement. LocalDevVPN doit être connecté (active « Connexion à la demande »). Si Apple demande un code, une notification te prévient.")
+                }
+                Section {
+                    LabeledContent("Sideload Local", value: "Fichiers › Sur mon iPhone")
+                    ForEach(Array(model.ipaFolders.enumerated()), id: \.offset) { _, folder in
+                        Label(folder.lastPathComponent, systemImage: "folder")
+                    }
+                    .onDelete { $0.forEach(model.removeIPAFolder(at:)) }
+                } header: {
+                    Text("Dossiers où chercher les IPA")
+                } footer: {
+                    Text("Les .ipa de ces dossiers s'affichent dans l'onglet Apps avec « Installer » et « Signer ». Ajoute un dossier (Téléchargements…) avec le bouton + de l'onglet Apps ; glisse vers la gauche pour en retirer un.")
                 }
                 Section {
                     Button { model.showUpdates = true } label: {

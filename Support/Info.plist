@@ -32,7 +32,7 @@
 		</dict>
 	</dict>
 	<key>LSSupportsOpeningDocumentsInPlace</key>
-	<false/>
+	<true/>
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_remotepairing._tcp</string>

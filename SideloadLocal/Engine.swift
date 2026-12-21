@@ -60,6 +60,33 @@ func readIPAInfo(_ ipa: URL, iconURL: URL) -> (name: String, bundleID: String)? 
     return (take(name) ?? "", take(bundleID) ?? "")
 }
 
+/// Certificat importé (.p12 + mot de passe + .mobileprovision), passé tel quel au cœur.
+struct CustomIdentity {
+    let p12: Data
+    let password: String
+    let profile: Data
+}
+
+/// Donne au cœur l'adresse des octets (NULL si vide), le temps de l'appel.
+private func withBytes<T>(_ data: Data?, _ body: (UnsafePointer<UInt8>?, Int) throws -> T) rethrows -> T {
+    guard let data, !data.isEmpty else { return try body(nil, 0) }
+    return try data.withUnsafeBytes { raw in try body(raw.bindMemory(to: UInt8.self).baseAddress, raw.count) }
+}
+
+/// Vérifie un certificat importé. Une ligne « nom\téquipe\tnom_équipe\tprofil\tidentifiant\texpiration\ttous\tiPhone ».
+func inspectCertificate(_ identity: CustomIdentity, pairing: Data?) throws -> String {
+    var out: UnsafeMutablePointer<CChar>?
+    let error = withBytes(identity.p12) { p12, p12Len in
+        withBytes(identity.profile) { profile, profileLen in
+            withBytes(pairing) { pair, pairLen in
+                sl_custom_info(p12, p12Len, identity.password, profile, profileLen, pair, pairLen, &out)
+            }
+        }
+    }
+    if let error = take(error) { throw EngineError(message: error) }
+    return take(out) ?? ""
+}
+
 /// Enveloppe du cœur Rust (libsideload_core) : une file série, un moteur.
 final class Engine: @unchecked Sendable {
     private let queue = DispatchQueue(label: "local.sideloadlocal.engine")
@@ -83,19 +110,54 @@ final class Engine: @unchecked Sendable {
         }
     }
 
-    /// Signe et installe l'IPA (ou le dossier .app). Retourne (bundle id, nom).
-    func install(ipa: URL, pairing: Data, ip: String, port: UInt16, prompts: EnginePrompts) async throws -> (String, String) {
+    /// Signe avec l'identifiant Apple et installe l'IPA (ou le dossier .app). Avec
+    /// `exportTo`, l'IPA signée est enregistrée là au lieu d'être installée.
+    /// Retourne (bundle id, nom).
+    func install(ipa: URL, pairing: Data, ip: String, port: UInt16, prompts: EnginePrompts, exportTo: URL? = nil) async throws -> (String, String) {
         try await run {
             let ctx = Unmanaged.passUnretained(prompts).toOpaque()
             var bundleID: UnsafeMutablePointer<CChar>?
             var name: UnsafeMutablePointer<CChar>?
-            let error = pairing.withUnsafeBytes { raw in
-                sl_install(self.handle, raw.bindMemory(to: UInt8.self).baseAddress, raw.count, ip, port,
-                           ipa.path, progressThunk, certsThunk, appIDsThunk, ctx, &bundleID, &name)
+            let error = withBytes(pairing) { pair, pairLen in
+                sl_install(self.handle, pair, pairLen, ip, port, ipa.path, exportTo?.path,
+                           progressThunk, certsThunk, appIDsThunk, ctx, &bundleID, &name)
             }
             if let error = take(error) { throw EngineError(message: error) }
             _ = prompts
             return (take(bundleID) ?? "", take(name) ?? "")
+        }
+    }
+
+    /// Signe avec un certificat importé (sans identifiant Apple) puis installe, ou
+    /// enregistre l'IPA signée dans `exportTo`. `bundleID` : identifiant à garder si le
+    /// profil le permet. Retourne (bundle id, nom, expiration du profil).
+    func installCustom(ipa: URL, identity: CustomIdentity, bundleID wanted: String?, pairing: Data, ip: String, port: UInt16,
+                       prompts: EnginePrompts, exportTo: URL? = nil) async throws -> (String, String, String) {
+        try await run {
+            let ctx = Unmanaged.passUnretained(prompts).toOpaque()
+            var bundleID: UnsafeMutablePointer<CChar>?
+            var name: UnsafeMutablePointer<CChar>?
+            var expires: UnsafeMutablePointer<CChar>?
+            let error = withBytes(pairing) { pair, pairLen in
+                withBytes(identity.p12) { p12, p12Len in
+                    withBytes(identity.profile) { profile, profileLen in
+                        sl_install_custom(self.handle, pair, pairLen, ip, port, ipa.path, p12, p12Len, identity.password,
+                                          profile, profileLen, wanted, exportTo?.path, progressThunk, ctx, &bundleID, &name, &expires)
+                    }
+                }
+            }
+            if let error = take(error) { throw EngineError(message: error) }
+            _ = prompts
+            return (take(bundleID) ?? "", take(name) ?? "", take(expires) ?? "")
+        }
+    }
+
+    /// Apps déjà signées sur l'iPhone : une ligne « identifiant\tnom\tversion\tsignataire\texpiration\téquipe ».
+    func deviceApps(pairing: Data, ip: String, port: UInt16, iconsDirectory: URL) async throws -> String {
+        try await text { out in
+            withBytes(pairing) { pair, pairLen in
+                sl_device_apps(self.handle, pair, pairLen, ip, port, iconsDirectory.path, out)
+            }
         }
     }
 

@@ -16,9 +16,19 @@ void sl_engine_free(SlEngine *engine);
 void sl_string_free(char *s);
 bool sl_is_logged_in(const SlEngine *engine);
 char *sl_login(SlEngine *engine, const char *email, const char *password, SlTwoFactorFn two_factor, void *ctx);
+// export_path : NULL pour installer, sinon chemin de l'IPA signée à créer (pas d'installation).
 char *sl_install(SlEngine *engine, const uint8_t *pairing, size_t pairing_len, const char *ip, uint16_t port,
-                 const char *ipa_path, SlProgressFn progress, SlCertsFn certs, SlCertsFn app_ids, void *ctx,
-                 char **out_bundle_id, char **out_name);
+                 const char *ipa_path, const char *export_path, SlProgressFn progress, SlCertsFn certs, SlCertsFn app_ids,
+                 void *ctx, char **out_bundle_id, char **out_name);
+// Signature avec un certificat importé (.p12 + mot de passe + .mobileprovision), sans identifiant Apple.
+char *sl_install_custom(SlEngine *engine, const uint8_t *pairing, size_t pairing_len, const char *ip, uint16_t port,
+                        const char *ipa_path, const uint8_t *p12, size_t p12_len, const char *password,
+                        const uint8_t *profile, size_t profile_len, const char *bundle_id, const char *export_path,
+                        SlProgressFn progress, void *ctx, char **out_bundle_id, char **out_name, char **out_expires);
+char *sl_custom_info(const uint8_t *p12, size_t p12_len, const char *password, const uint8_t *profile, size_t profile_len,
+                     const uint8_t *pairing, size_t pairing_len, char **out);
+char *sl_device_apps(SlEngine *engine, const uint8_t *pairing, size_t pairing_len, const char *ip, uint16_t port,
+                     const char *icons_dir, char **out);
 char *sl_list_app_ids(SlEngine *engine, char **out);
 char *sl_delete_app_id(SlEngine *engine, const char *app_id_id);
 char *sl_list_certificates(SlEngine *engine, char **out);

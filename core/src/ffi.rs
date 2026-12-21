@@ -9,7 +9,7 @@ use std::{
     path::PathBuf,
 };
 
-use crate::{AppIdChoice, DevelopmentCertificate, DevicePairing, Engine, TwoFactorCallbackParams, TwoFactorCallbackResponse, open_tunnel};
+use crate::{AppIdChoice, Destination, DevelopmentCertificate, DevicePairing, Engine, InstalledApp, Tunnel, TwoFactorCallbackParams, TwoFactorCallbackResponse, custom::CustomIdentity, open_tunnel};
 
 pub struct SlEngine {
     runtime: tokio::runtime::Runtime,
@@ -59,6 +59,42 @@ fn ask(f: impl FnOnce(*mut c_char, usize) -> i32) -> Option<String> {
     }
     let end = buf.iter().position(|&b| b == 0).unwrap_or(buf.len());
     Some(String::from_utf8_lossy(&buf[..end]).trim().to_string())
+}
+
+/// Lit le fichier d'appairage passé par l'app.
+unsafe fn read_pairing(pairing: *const u8, len: usize) -> Result<DevicePairing, String> {
+    if pairing.is_null() {
+        return Err("fichier d'appairage absent".into());
+    }
+    DevicePairing::parse(unsafe { std::slice::from_raw_parts(pairing, len) })
+}
+
+unsafe fn bytes(p: *const u8, len: usize) -> Vec<u8> {
+    if p.is_null() || len == 0 { Vec::new() } else { unsafe { std::slice::from_raw_parts(p, len) }.to_vec() }
+}
+
+/// Ouvre le tunnel vers `host` (une IP, ou un nom comme iPhone.local).
+async fn connect(host: &str, port: u16, pairing: &DevicePairing) -> Result<Tunnel, String> {
+    let host = host.trim();
+    if host.is_empty() {
+        return Err("adresse IP invalide".into());
+    }
+    let port = if port == 0 { pairing.port } else { port };
+    let addr = match host.parse::<IpAddr>() {
+        Ok(ip) => SocketAddr::new(ip, port),
+        Err(_) => {
+            let found: Vec<SocketAddr> = tokio::net::lookup_host((host, port)).await.map(Iterator::collect).unwrap_or_default();
+            found.iter().find(|a| a.is_ipv4()).or(found.first()).copied().ok_or_else(|| format!("Adresse « {host} » introuvable"))?
+        }
+    };
+    open_tunnel(addr, &pairing.remote_pairing).await
+}
+
+/// Remplit les sorties d'une installation réussie.
+unsafe fn installed_out(app: InstalledApp, out_bundle_id: *mut *mut c_char, out_name: *mut *mut c_char, out_expires: *mut *mut c_char) {
+    lines_out(app.bundle_id, out_bundle_id);
+    lines_out(app.name, out_name);
+    lines_out(app.expires, out_expires);
 }
 
 #[unsafe(no_mangle)]
@@ -156,8 +192,10 @@ pub unsafe extern "C" fn sl_login(
     }
 }
 
-/// Signe et installe `ipa_path`. Retourne NULL si c'est bon (et remplit
-/// `out_bundle_id` / `out_name`, à libérer), sinon le message d'erreur.
+/// Signe et installe `ipa_path` avec l'identifiant Apple. Si `export_path` n'est
+/// pas NULL, l'IPA signée y est enregistrée au lieu d'être installée (pas de tunnel).
+/// Retourne NULL si c'est bon (et remplit `out_bundle_id` / `out_name`, à
+/// libérer), sinon le message d'erreur.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sl_install(
     engine: *mut SlEngine,
@@ -166,6 +204,7 @@ pub unsafe extern "C" fn sl_install(
     ip: *const c_char,
     port: u16,
     ipa_path: *const c_char,
+    export_path: *const c_char,
     progress: ProgressFn,
     certs: CertsFn,
     app_ids: CertsFn,
@@ -174,18 +213,13 @@ pub unsafe extern "C" fn sl_install(
     out_name: *mut *mut c_char,
 ) -> *mut c_char {
     let Some(sl) = (unsafe { engine.as_mut() }) else { return to_c("moteur absent") };
-    if pairing.is_null() {
-        return to_c("fichier d'appairage absent");
-    }
-    let pairing = match DevicePairing::parse(unsafe { std::slice::from_raw_parts(pairing, pairing_len) }) {
+    let pairing = match unsafe { read_pairing(pairing, pairing_len) } {
         Ok(p) => p,
         Err(e) => return to_c(e),
     };
-    let Some(host) = (unsafe { from_c(ip) }).map(|s| s.trim().to_string()).filter(|s| !s.is_empty()) else {
-        return to_c("adresse IP invalide");
-    };
+    let host = unsafe { from_c(ip) }.unwrap_or_default();
+    let export = unsafe { from_c(export_path) }.filter(|s| !s.is_empty()).map(PathBuf::from);
     let Some(ipa) = (unsafe { from_c(ipa_path) }) else { return to_c("chemin de l'IPA invalide") };
-    let port = if port == 0 { pairing.port } else { port };
     let ctx = Ctx(ctx as usize);
 
     let report = move |step: &str, f: f64| {
@@ -213,33 +247,173 @@ pub unsafe extern "C" fn sl_install(
     });
 
     let result = sl.runtime.block_on(async {
-        report("Connexion à l'iPhone…", 0.0);
-        // Une adresse IP, ou un nom (ex. iPhone.local) résolu ici.
-        let addr = match host.parse::<IpAddr>() {
-            Ok(ip) => SocketAddr::new(ip, port),
-            Err(_) => {
-                let found: Vec<SocketAddr> = tokio::net::lookup_host((host.as_str(), port)).await.map(Iterator::collect).unwrap_or_default();
-                found.iter().find(|a| a.is_ipv4()).or(found.first()).copied().ok_or_else(|| format!("Adresse « {host} » introuvable"))?
-            }
-        };
-        let mut tunnel = open_tunnel(addr, &pairing.remote_pairing).await?;
         let choose = move |list: &[AppIdChoice]| {
             let text: String = list.iter().map(|c| format!("{}\t{}\t{}\n", c.bundle_id, c.name, c.expires)).collect();
             let c_text = CString::new(text.replace('\0', " ")).unwrap_or_default();
             ask(|out, len| app_ids(ctx.ptr(), c_text.as_ptr(), out, len)).filter(|s| !s.is_empty())
         };
-        sl.engine.sign_and_install(&mut tunnel, &pairing, PathBuf::from(ipa), report, certs_cb, choose).await
+        match export {
+            Some(path) => sl.engine.sign_and_install(Destination::Export(path), &pairing, PathBuf::from(ipa), report, certs_cb, choose).await,
+            None => {
+                report("Connexion à l'iPhone…", 0.0);
+                let mut tunnel = connect(&host, port, &pairing).await?;
+                sl.engine.sign_and_install(Destination::Install(&mut tunnel), &pairing, PathBuf::from(ipa), report, certs_cb, choose).await
+            }
+        }
     });
     match result {
         Ok(app) => {
-            unsafe {
-                if !out_bundle_id.is_null() {
-                    *out_bundle_id = to_c(app.bundle_id);
-                }
-                if !out_name.is_null() {
-                    *out_name = to_c(app.name);
-                }
+            unsafe { installed_out(app, out_bundle_id, out_name, std::ptr::null_mut()) };
+            std::ptr::null_mut()
+        }
+        Err(e) => to_c(e),
+    }
+}
+
+/// Signe `ipa_path` avec un certificat importé (.p12 + mot de passe + profil) puis
+/// l'installe, ou l'enregistre dans `export_path` s'il n'est pas NULL. Pas besoin
+/// d'identifiant Apple. `bundle_id` (peut être NULL) : identifiant à garder si le
+/// profil le permet. `out_expires` : expiration du profil (AAAA-MM-JJTHH:MM:SSZ).
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sl_install_custom(
+    engine: *mut SlEngine,
+    pairing: *const u8,
+    pairing_len: usize,
+    ip: *const c_char,
+    port: u16,
+    ipa_path: *const c_char,
+    p12: *const u8,
+    p12_len: usize,
+    password: *const c_char,
+    profile: *const u8,
+    profile_len: usize,
+    bundle_id: *const c_char,
+    export_path: *const c_char,
+    progress: ProgressFn,
+    ctx: *mut c_void,
+    out_bundle_id: *mut *mut c_char,
+    out_name: *mut *mut c_char,
+    out_expires: *mut *mut c_char,
+) -> *mut c_char {
+    let Some(sl) = (unsafe { engine.as_mut() }) else { return to_c("moteur absent") };
+    let pairing = match unsafe { read_pairing(pairing, pairing_len) } {
+        Ok(p) => p,
+        Err(e) => return to_c(e),
+    };
+    let identity = CustomIdentity {
+        p12: unsafe { bytes(p12, p12_len) },
+        password: unsafe { from_c(password) }.unwrap_or_default(),
+        profile: unsafe { bytes(profile, profile_len) },
+    };
+    let host = unsafe { from_c(ip) }.unwrap_or_default();
+    let wanted = unsafe { from_c(bundle_id) }.filter(|s| !s.is_empty());
+    let export = unsafe { from_c(export_path) }.filter(|s| !s.is_empty()).map(PathBuf::from);
+    let Some(ipa) = (unsafe { from_c(ipa_path) }) else { return to_c("chemin de l'IPA invalide") };
+    let ctx = Ctx(ctx as usize);
+    let report = move |step: &str, f: f64| {
+        if let Ok(s) = CString::new(step) {
+            progress(ctx.ptr(), s.as_ptr(), f);
+        }
+    };
+    let result = sl.runtime.block_on(async {
+        match export {
+            Some(path) => sl.engine.sign_custom(Destination::Export(path), &pairing, PathBuf::from(ipa), &identity, wanted.as_deref(), report).await,
+            None => {
+                report("Connexion à l'iPhone…", 0.0);
+                let mut tunnel = connect(&host, port, &pairing).await?;
+                sl.engine.sign_custom(Destination::Install(&mut tunnel), &pairing, PathBuf::from(ipa), &identity, wanted.as_deref(), report).await
             }
+        }
+    });
+    match result {
+        Ok(app) => {
+            unsafe { installed_out(app, out_bundle_id, out_name, out_expires) };
+            std::ptr::null_mut()
+        }
+        Err(e) => to_c(e),
+    }
+}
+
+/// Vérifie un certificat importé. `out` : une ligne
+/// « nom\téquipe\tnom_équipe\tnom_profil\tidentifiant\texpiration\ttous(1/0)\tiPhone(1/0/?) ».
+/// `pairing` peut être NULL (l'iPhone n'est alors pas vérifié).
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sl_custom_info(
+    p12: *const u8,
+    p12_len: usize,
+    password: *const c_char,
+    profile: *const u8,
+    profile_len: usize,
+    pairing: *const u8,
+    pairing_len: usize,
+    out: *mut *mut c_char,
+) -> *mut c_char {
+    let identity = CustomIdentity {
+        p12: unsafe { bytes(p12, p12_len) },
+        password: unsafe { from_c(password) }.unwrap_or_default(),
+        profile: unsafe { bytes(profile, profile_len) },
+    };
+    let udid = unsafe { read_pairing(pairing, pairing_len) }.ok().map(|p| p.udid);
+    match crate::custom::inspect(&identity, udid.as_deref()) {
+        Ok(i) => {
+            let clean = |s: &str| s.replace(['\t', '\n'], " ");
+            let device = match i.device_included {
+                Some(true) => "1",
+                Some(false) => "0",
+                None => "?",
+            };
+            lines_out(
+                format!(
+                    "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
+                    clean(&i.name),
+                    i.team_id,
+                    clean(&i.team_name),
+                    clean(&i.profile_name),
+                    i.app_id,
+                    i.expires,
+                    i.all_devices as u8,
+                    device
+                ),
+                out,
+            );
+            std::ptr::null_mut()
+        }
+        Err(e) => to_c(e),
+    }
+}
+
+/// Apps déjà signées et installées sur l'iPhone. `out` : une ligne par app
+/// « identifiant\tnom\tversion\tsignataire\texpiration\téquipe ». Les icônes sont
+/// écrites dans `icons_dir/<identifiant>.png` (peut être NULL).
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sl_device_apps(
+    engine: *mut SlEngine,
+    pairing: *const u8,
+    pairing_len: usize,
+    ip: *const c_char,
+    port: u16,
+    icons_dir: *const c_char,
+    out: *mut *mut c_char,
+) -> *mut c_char {
+    let Some(sl) = (unsafe { engine.as_mut() }) else { return to_c("moteur absent") };
+    let pairing = match unsafe { read_pairing(pairing, pairing_len) } {
+        Ok(p) => p,
+        Err(e) => return to_c(e),
+    };
+    let host = unsafe { from_c(ip) }.unwrap_or_default();
+    let icons = unsafe { from_c(icons_dir) }.filter(|s| !s.is_empty()).map(PathBuf::from);
+    let result = sl.runtime.block_on(async {
+        let mut tunnel = connect(&host, port, &pairing).await?;
+        tunnel.signed_apps(icons.as_deref()).await
+    });
+    match result {
+        Ok(apps) => {
+            let clean = |s: &str| s.replace(['\t', '\n'], " ");
+            let text: String = apps
+                .iter()
+                .map(|a| format!("{}\t{}\t{}\t{}\t{}\t{}\n", a.bundle_id, clean(&a.name), clean(&a.version), clean(&a.signer), a.expires, a.team))
+                .collect();
+            lines_out(text, out);
             std::ptr::null_mut()
         }
         Err(e) => to_c(e),
