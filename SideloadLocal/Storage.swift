@@ -188,6 +188,43 @@ enum CertificateStore {
     }
 }
 
+// MARK: - Révocation d'un certificat importé
+
+enum CertificateStatus: Equatable {
+    case valid, revoked, expired, unknown
+}
+
+extension CertificateStore {
+    /// Demande à Apple (OCSP, à travers iOS) si le certificat est encore valable.
+    static func status(of cert: ImportedCertificate) async -> CertificateStatus {
+        if cert.isExpired { return .expired }
+        guard let identity = identity(cert) else { return .unknown }
+        return await Task.detached(priority: .utility) { () -> CertificateStatus in
+            var items: CFArray?
+            let options = [kSecImportExportPassphrase as String: identity.password] as CFDictionary
+            guard SecPKCS12Import(identity.p12 as CFData, options, &items) == errSecSuccess,
+                  let first = (items as? [[String: Any]])?.first,
+                  let identityRef = first[kSecImportItemIdentity as String] else { return .unknown }
+            var certificate: SecCertificate?
+            SecIdentityCopyCertificate(identityRef as! SecIdentity, &certificate)
+            guard let certificate else { return .unknown }
+            let chain = (first[kSecImportItemCertChain as String] as? [SecCertificate]) ?? [certificate]
+            let policies = [SecPolicyCreateBasicX509(),
+                            SecPolicyCreateRevocation(kSecRevocationOCSPMethod | kSecRevocationRequirePositiveResponse)!]
+            var trust: SecTrust?
+            guard SecTrustCreateWithCertificates(chain as CFArray, policies as CFArray, &trust) == errSecSuccess, let trust else { return .unknown }
+            SecTrustSetNetworkFetchAllowed(trust, true)
+            var error: CFError?
+            if SecTrustEvaluateWithError(trust, &error) { return .valid }
+            switch (error as Error?).map({ ($0 as NSError).code }) {
+            case Int(errSecCertificateRevoked): return .revoked
+            case Int(errSecCertificateExpired): return .expired
+            default: return .unknown
+            }
+        }.value
+    }
+}
+
 // MARK: - IPA présentes sur l'iPhone
 
 /// Fichier .ipa trouvé dans Fichiers (dossier de Sideload Local ou dossier ajouté).

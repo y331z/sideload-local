@@ -87,9 +87,9 @@ struct AppearanceView: View {
             Section {
                 Toggle("Effet Liquid Glass", isOn: $liquidGlass)
                 Toggle("Réduire les animations", isOn: $reduceAnimations)
-            } footer: {
+            } footer: { InfoNote {
                 Text("Liquid Glass s'applique aux bannières et cartes de Sideload Local (iOS 26 ou plus). Les barres d'iOS suivent toujours le réglage du système.")
-            }
+            } }
             Section {
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 4), spacing: 16) {
                     ForEach(AppIconChoice.all) { icon in
@@ -110,9 +110,9 @@ struct AppearanceView: View {
                 if let iconError { Text(iconError).font(.caption).foregroundStyle(.red) }
             } header: {
                 Text("Icône de l'app")
-            } footer: {
+            } footer: { InfoNote {
                 Text("iOS affiche une petite fenêtre de confirmation quand l'icône change.")
-            }
+            } }
         }
         .navigationTitle("Apparence")
     }
@@ -154,9 +154,9 @@ struct AnisetteServersView: View {
                     }
                     .disabled(model.isBusy)
                 }
-            } footer: {
+            } footer: { InfoNote {
                 Text("Le serveur anisette fournit les identifiants de « machine » demandés par Apple. Il ne reçoit jamais ton mot de passe. Si la connexion échoue, essaie un autre serveur.")
-            }
+            } }
             Section("Autre serveur") {
                 TextField("https://…", text: $custom)
                     .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
@@ -247,6 +247,7 @@ struct AppDetailView: View {
     @State private var sourceText = ""
     @State private var confirm: AvailableVersion?
     @State private var showRemove = false
+    @State private var attaching = false
 
     private var app: SideloadedApp? { model.apps.first { $0.id == appID } }
 
@@ -266,9 +267,11 @@ struct AppDetailView: View {
                     if let e = app.expiresAt {
                         LabeledContent("Expire", value: e.formatted(date: .abbreviated, time: .shortened))
                     }
-                    LabeledContent("Signature", value: model.signerName(for: app))
                     if let account = app.appleAccount, model.certificate(for: app) == nil {
                         LabeledContent("Compte Apple", value: AppModel.censor(account))
+                    }
+                    if app.onDevice == true, let signer = app.deviceSigner, app.installedAt == nil {
+                        LabeledContent("Signée par", value: signer)
                     }
                     if !(app.fingerprint ?? []).isEmpty {
                         LabeledContent("Mod", value: (app.fingerprint ?? []).joined(separator: ", "))
@@ -290,11 +293,10 @@ struct AppDetailView: View {
                     if app.isInstalled, app.bundleID != nil {
                         Button("Retirer de l'iPhone…", role: .destructive) { showRemove = true }
                     }
-                    Picker("Signer avec", selection: Binding(get: { model.certificate(for: app)?.id.uuidString ?? "apple" },
-                                                             set: { model.setSigner($0, for: app) })) {
-                        Text("Identifiant Apple").tag("apple")
-                        ForEach(model.importedCertificates) { Text($0.title).tag($0.id.uuidString) }
+                    NavigationLink { SignerPickerView(appID: app.id) } label: {
+                        LabeledContent("Signé avec", value: model.signerName(for: app))
                     }
+                    Button(app.hasIPA ? "Remplacer l'IPA…" : "Ajouter l'IPA…") { attaching = true }
                 }
                 .disabled(model.isBusy)
                 if model.busyApp == app.id {
@@ -305,6 +307,9 @@ struct AppDetailView: View {
             }
             .navigationTitle(app.name)
             .navigationBarTitleDisplayMode(.inline)
+            .fileImporter(isPresented: $attaching, allowedContentTypes: [.ipa, .zip, .data]) { result in
+                if case let .success(url) = result { model.attachIPA(url, to: app) }
+            }
             .task(id: app.source) { await loadVersions(app) }
             .refreshable { await loadVersions(app) }
             .confirmationDialog("Installer \(confirm?.version ?? "") ?", isPresented: Binding(get: { confirm != nil }, set: { if !$0 { confirm = nil } }),
@@ -355,9 +360,9 @@ struct AppDetailView: View {
             .disabled(sourceText.isEmpty)
         } header: {
             Text("Source des mises à jour")
-        } footer: {
+        } footer: { InfoNote {
             Text("Sideload Local ne propose que des versions plus récentes que la tienne, de cette source seulement. Avant d'installer, il vérifie dans l'IPA que c'est la même app, pas plus ancienne, et le même mod.")
-        }
+        } }
     }
 
     @ViewBuilder private func versionsSection(_ app: SideloadedApp) -> some View {
@@ -388,9 +393,9 @@ struct AppDetailView: View {
             }
         } header: {
             Text("Toutes les versions (\(versions.count))")
-        } footer: {
+        } footer: { InfoNote {
             Text("Touche une version pour l'installer, y compris une plus ancienne (après confirmation).")
-        }
+        } }
     }
 
     @ViewBuilder private func badge(_ order: VersionOrder, installed: Bool) -> some View {
@@ -484,9 +489,9 @@ struct SourcesView: View {
                     .disabled(model.checkingAppUpdates)
                 } header: {
                     Text("Mises à jour des apps")
-                } footer: {
+                } footer: { InfoNote {
                     Text("Pour les apps qui ont une source (lien GitHub ou source AltStore). Jamais de version plus ancienne proposée toute seule.")
-                }
+                } }
 
                 let suggestions = model.apps.filter { $0.suggestedSource != nil }
                 if !suggestions.isEmpty {
@@ -509,9 +514,9 @@ struct SourcesView: View {
                         }
                     } header: {
                         Text("Sources trouvées automatiquement")
-                    } footer: {
+                    } footer: { InfoNote {
                         Text("Trouvées par identifiant d'app (sources AltStore) ou par nom (GitHub). À confirmer : avant toute mise à jour, Sideload Local vérifie que c'est la même app et le même mod.")
-                    }
+                    } }
                 }
 
                 Section {
@@ -531,9 +536,9 @@ struct SourcesView: View {
                     .disabled(newSource.isEmpty || model.isBusy)
                 } header: {
                     Text("Mes sources")
-                } footer: {
+                } footer: { InfoNote {
                     Text("Une source AltStore / SideStore (lien .json) donne une liste d'apps à installer. Un lien GitHub (github.com/…/…) installe la dernière .ipa du dépôt et le garde comme source. Un dépôt qui ne publie que des .deb ne peut pas servir : un .deb est un tweak pour iPhone jailbreaké, pas une app.")
-                }
+                } }
             }
             .navigationTitle("Sources")
             .refreshable { await model.checkAppUpdates(manual: true) }
@@ -607,9 +612,9 @@ struct AccountsSection: View {
             Toggle("Changer de compte si plus d'identifiant d'app", isOn: $model.autoSwitchAccount)
         } header: {
             Text("Comptes Apple (\(model.accounts.count))")
-        } footer: {
+        } footer: { InfoNote {
             Text("Touche un compte pour l'utiliser. Chaque app est re-signée avec le compte qui l'a installée. Quand un compte n'a plus d'identifiant d'app (0 sur 10), Sideload Local peut passer tout seul au compte suivant.")
-        }
+        } }
         .sheet(isPresented: $adding) {
             NavigationStack {
                 Form { LoginForm() }
@@ -619,5 +624,174 @@ struct AccountsSection: View {
             }
             .environmentObject(model)
         }
+    }
+}
+
+
+// MARK: - Signer avec
+
+/// Choix de la signature : comptes Apple et certificats importés, avec leur validité.
+/// `appID` nil : signature par défaut des nouvelles apps.
+struct SignerPickerView: View {
+    @EnvironmentObject private var model: AppModel
+    var appID: UUID?
+    @State private var statuses: [UUID: CertificateStatus] = [:]
+    @State private var addingAccount = false
+    @State private var addingCertificate = false
+
+    private var app: SideloadedApp? { appID.flatMap { id in model.apps.first { $0.id == id } } }
+
+    /// Signature choisie : « apple:<email> » ou l'identifiant du certificat.
+    private var selected: String {
+        if let app {
+            if let cert = model.certificate(for: app) { return cert.id.uuidString }
+            return "apple:" + (app.appleAccount ?? model.appleID ?? "")
+        }
+        return model.defaultCertificate?.id.uuidString ?? "apple:" + (model.appleID ?? "")
+    }
+
+    var body: some View {
+        List {
+            Section {
+                ForEach(model.accounts, id: \.self) { email in
+                    Button { choose(account: email) } label: {
+                        row(title: email, detail: String(localized: "Certificat gratuit · 7 jours par installation"),
+                            status: email == model.appleID ? String(localized: "Compte actif") : nil, statusColor: .green,
+                            icon: "person.crop.circle", checked: selected == "apple:" + email)
+                    }
+                }
+                Button { addingAccount = true } label: { Label("Ajouter un compte Apple", systemImage: "plus") }
+            } header: {
+                Text("Comptes Apple")
+            }
+            Section {
+                ForEach(model.importedCertificates) { cert in
+                    Button { choose(certificate: cert) } label: {
+                        row(title: cert.title, detail: expiry(cert), status: statusText(statuses[cert.id], cert),
+                            statusColor: statusColor(statuses[cert.id], cert), icon: "checkmark.seal",
+                            checked: selected == cert.id.uuidString)
+                    }
+                }
+                Button { addingCertificate = true } label: { Label("Importer un certificat…", systemImage: "plus") }
+            } header: {
+                Text("Certificats importés")
+            } footer: { InfoNote {
+                Text("La révocation est vérifiée auprès d'Apple (OCSP) à l'ouverture de cet écran. « Inconnu » : Apple n'a pas pu répondre (pas de réseau, certificat d'une autre autorité…). Une app re-signée avec un autre compte ou un autre certificat peut être installée comme une deuxième app si le profil ne permet pas de garder son identifiant.")
+            } }
+        }
+        .navigationTitle("Signé avec")
+        .task {
+            for cert in model.importedCertificates {
+                statuses[cert.id] = await CertificateStore.status(of: cert)
+            }
+        }
+        .sheet(isPresented: $addingAccount) {
+            NavigationStack {
+                Form { LoginForm() }
+                    .navigationTitle("Ajouter un compte").navigationBarTitleDisplayMode(.inline)
+                    .toolbar { Button("Fermer") { addingAccount = false } }
+            }
+            .environmentObject(model)
+        }
+        .sheet(isPresented: $addingCertificate) { ImportCertificateView().environmentObject(model) }
+    }
+
+    private func row(title: String, detail: String, status: String?, statusColor: Color, icon: String, checked: Bool) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: icon).font(.title3).frame(width: 30).foregroundStyle(Color.accentColor)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).foregroundStyle(.primary).lineLimit(1)
+                Text(detail).font(.caption).foregroundStyle(.secondary)
+                if let status { Text(status).font(.caption.weight(.semibold)).foregroundStyle(statusColor) }
+            }
+            Spacer()
+            if checked { Image(systemName: "checkmark").foregroundStyle(Color.accentColor).fontWeight(.semibold) }
+        }
+    }
+
+    private func expiry(_ cert: ImportedCertificate) -> String {
+        guard let date = cert.expires else { return cert.name }
+        let left = RemainingTime.text(date, installed: true)
+        return cert.isExpired ? String(localized: "Expiré le \(date.formatted(date: .abbreviated, time: .omitted))")
+                              : String(localized: "Encore \(left) · jusqu'au \(date.formatted(date: .abbreviated, time: .omitted))")
+    }
+
+    private func statusText(_ status: CertificateStatus?, _ cert: ImportedCertificate) -> String {
+        switch status {
+        case .valid: return String(localized: "Valide (non révoqué)")
+        case .revoked: return String(localized: "Révoqué")
+        case .expired: return String(localized: "Expiré")
+        case .unknown: return String(localized: "Révocation : inconnu")
+        case nil: return String(localized: "Vérification…")
+        }
+    }
+
+    private func statusColor(_ status: CertificateStatus?, _ cert: ImportedCertificate) -> Color {
+        switch status {
+        case .valid: return .green
+        case .revoked, .expired: return .red
+        default: return .secondary
+        }
+    }
+
+    private func choose(account email: String) {
+        if let app {
+            model.setAppleAccount(email, for: app)
+        } else {
+            model.defaultSigner = "apple"
+            model.switchAccount(email)
+        }
+    }
+
+    private func choose(certificate cert: ImportedCertificate) {
+        if let app { model.setSigner(cert.id.uuidString, for: app) } else { model.defaultSigner = cert.id.uuidString }
+    }
+}
+
+
+// MARK: - Langue
+
+struct LanguageView: View {
+    static let choices: [(code: String?, title: String)] = [(nil, "Langue de l'iPhone"), ("fr", "Français"), ("en", "English")]
+    @State private var current: String? = (UserDefaults.standard.array(forKey: "SLLanguage") as? [String])?.first
+    @State private var restart = false
+
+    var body: some View {
+        List {
+            Section {
+                ForEach(Self.choices, id: \.title) { choice in
+                    Button {
+                        apply(choice.code)
+                    } label: {
+                        HStack {
+                            Text(choice.title).foregroundStyle(.primary)
+                            Spacer()
+                            if current == choice.code { Image(systemName: "checkmark").foregroundStyle(Color.accentColor) }
+                        }
+                    }
+                }
+            } footer: { InfoNote {
+                Text("La langue change au prochain lancement de Sideload Local. Le journal (diagnostic) reste en français.")
+            } }
+        }
+        .navigationTitle("Langue")
+        .alert("Redémarrer Sideload Local ?", isPresented: $restart) {
+            Button("Redémarrer") { exit(0) }
+            Button("Plus tard", role: .cancel) {}
+        } message: {
+            Text("La nouvelle langue s'affiche quand l'app est rouverte.")
+        }
+    }
+
+    private func apply(_ code: String?) {
+        current = code
+        if let code {
+            UserDefaults.standard.set([code], forKey: "AppleLanguages")
+            UserDefaults.standard.set([code], forKey: "SLLanguage")
+        } else {
+            UserDefaults.standard.removeObject(forKey: "AppleLanguages")
+            UserDefaults.standard.removeObject(forKey: "SLLanguage")
+        }
+        restart = true
     }
 }

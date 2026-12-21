@@ -6,6 +6,11 @@
 	<array>
 		<string>local.sideloadlocal.refresh</string>
 	</array>
+	<key>CFBundleLocalizations</key>
+	<array>
+		<string>fr</string>
+		<string>en</string>
+	</array>
 	<key>CFBundleDocumentTypes</key>
 	<array>
 		<dict>

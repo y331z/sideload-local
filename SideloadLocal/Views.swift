@@ -149,7 +149,7 @@ struct AppsView: View {
                 }
                 Section {
                     if model.apps.isEmpty {
-                        Text("Ajoute une IPA avec le bouton +, ou ouvre un fichier .ipa avec Sideload Local depuis Fichiers ou Safari.")
+                        Text("Aucune app. Ajoute une IPA avec +.")
                             .foregroundStyle(.secondary)
                     }
                     ForEach(model.apps) { app in
@@ -159,9 +159,9 @@ struct AppsView: View {
                         .deleteDisabled(model.isBusy)
                 } header: {
                     Text("Mes apps")
-                } footer: {
-                    Text("Apps avec l'identifiant Apple gratuit sur l'iPhone : \(model.freeAppsInstalled)/3 (Sideload Local compris), à re-signer tous les 7 jours. Avec un certificat importé : pas de limite, selon son profil. LocalDevVPN doit être connecté. Touche une app pour ses versions, sa source et sa signature.")
-                }
+                } footer: { InfoNote {
+                    Text("Apps avec l'identifiant Apple gratuit sur l'iPhone : \(model.freeAppsInstalled)/3 (Sideload Local compris), à re-signer tous les 7 jours. Avec un certificat importé : pas de limite, selon son profil. LocalDevVPN doit être connecté. Touche une app pour l'installer, la re-signer, voir ses versions, sa source et sa signature. Glisse vers la gauche pour la retirer de la liste.")
+                } }
                 FoundIPAsSection(open: open)
                 DeviceAppsSection()
                 Section("Sideload Local") {
@@ -179,13 +179,6 @@ struct AppsView: View {
                         }
                     }
                     .disabled(model.isBusy)
-                }
-                if !model.log.isEmpty {
-                    Section("Journal") {
-                        ForEach(Array(model.log.suffix(20).enumerated().reversed()), id: \.offset) { _, line in
-                            Text(line).font(.caption.monospaced()).textSelection(.enabled)
-                        }
-                    }
                 }
             }
             .navigationTitle("Sideload Local")
@@ -241,7 +234,7 @@ struct FoundIPAsSection: View {
     var body: some View {
         Section {
             if model.foundIPAs.isEmpty {
-                Text(model.scanningIPAs ? "Recherche des IPA…" : "Aucune IPA trouvée. Range tes fichiers .ipa dans Fichiers › Sur mon iPhone › Sideload Local, ou ajoute un dossier (Téléchargements…).")
+                Text(model.scanningIPAs ? "Recherche des IPA…" : "Aucune IPA trouvée.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
             }
@@ -254,9 +247,9 @@ struct FoundIPAsSection: View {
                 Spacer()
                 if model.scanningIPAs { ProgressView().controlSize(.small) }
             }
-        } footer: {
-            Text("« Installer » ajoute l'app à Mes apps et l'installe. « Signer » crée une IPA signée (\(model.defaultCertificate.map { "certificat \($0.title)" } ?? "identifiant Apple")) dans Fichiers › Sur mon iPhone › Sideload Local › Signées, sans l'installer.")
-        }
+        } footer: { InfoNote {
+            Text("Range tes .ipa dans Fichiers › Sur mon iPhone › Sideload Local, ou ajoute un dossier (Téléchargements…). « Installer » ajoute l'app à Mes apps et l'installe. « Signer » crée une IPA signée dans Fichiers › Sur mon iPhone › Sideload Local › Signées, sans l'installer.")
+        } }
     }
 }
 
@@ -306,7 +299,7 @@ struct DeviceAppsSection: View {
                 Task { await model.detectInstalledApps(manual: true) }
             } label: {
                 HStack {
-                    Label("Détecter les apps signées de l'iPhone", systemImage: "iphone.and.arrow.forward")
+                    Label("Détecter", systemImage: "iphone.and.arrow.forward")
                     Spacer()
                     if model.detectingApps { ProgressView().controlSize(.small) }
                 }
@@ -317,9 +310,9 @@ struct DeviceAppsSection: View {
             }
         } header: {
             Text("Apps déjà signées")
-        } footer: {
-            Text("Les apps déjà installées et signées sur l'iPhone (par Sideloadly, AltStore ou un certificat) sont ajoutées à Mes apps avec leur date d'expiration. Pour les re-signer, ajoute leur IPA (touche longuement l'app). LocalDevVPN doit être connecté.")
-        }
+        } footer: { InfoNote {
+            Text("Les apps déjà signées sur l'iPhone (Sideloadly, AltStore, certificat…) sont ajoutées à Mes apps avec leur date d'expiration. Pour les re-signer, ajoute leur IPA depuis le détail de l'app. LocalDevVPN doit être connecté.")
+        } }
     }
 }
 
@@ -333,37 +326,19 @@ struct AppRow: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 12) {
                 AppIconView(url: app.iconURL)
-                VStack(alignment: .leading) {
+                VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 6) {
-                        Text(app.name).font(.headline)
+                        Text(app.name).font(.headline).lineLimit(1)
                         if app.available != nil {
                             Image(systemName: "arrow.down.circle.fill").foregroundStyle(.green).font(.caption)
                                 .accessibilityLabel("Mise à jour disponible")
                         }
                     }
-                    if let expires = app.expiresAt {
-                        Text(expires < Date() ? "Expirée : re-signe-la"
-                             : model.autoRefresh && app.hasIPA ? "Expire \(expires.formatted(.relative(presentation: .named))) · re-signée auto \(model.refreshDate(expires).formatted(.relative(presentation: .named)))"
-                             : "Expire \(expires.formatted(.relative(presentation: .named)))")
-                            .font(.caption)
-                            .foregroundStyle(expires < Date().addingTimeInterval(24 * 3600) ? .red : .secondary)
-                    } else {
-                        Text(app.isInstalled ? "Sur l'iPhone" : "Pas encore installée").font(.caption).foregroundStyle(.secondary)
-                    }
-                    Text(subtitle).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                    Text(app.displayVersion.map { String(localized: "Version \($0)") } ?? (app.hasIPA ? String(localized: "Version inconnue") : String(localized: "IPA à ajouter")))
+                        .font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 }
-                Spacer()
-                if app.hasIPA {
-                    Button(app.isInstalled ? "Re-signer" : "Installer") {
-                        Task { await model.install(app) }
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(model.isBusy)
-                } else {
-                    Button("Ajouter l'IPA", action: attachIPA)
-                        .buttonStyle(.bordered)
-                        .disabled(model.isBusy)
-                }
+                Spacer(minLength: 8)
+                RemainingTime(expires: app.expiresAt, installed: app.isInstalled)
             }
             if model.busyApp == app.id {
                 ProgressView(value: model.progress) { Text(model.step).font(.caption) }
@@ -392,12 +367,62 @@ struct AppRow: View {
             }
         }
     }
+}
 
-    private var subtitle: String {
-        var parts = [app.displayVersion.map { "v\($0)" }, model.signerName(for: app), app.source?.label].compactMap { $0 }
-        if !app.hasIPA { parts.append("IPA à ajouter pour re-signer") }
-        else if app.onDevice == true, app.installedAt == nil, let signer = app.deviceSigner { parts.append("signée par \(signer)") }
-        return parts.joined(separator: " · ")
+/// Temps restant avant l'expiration : « 6 jours », « 5 h », « Expirée ».
+struct RemainingTime: View {
+    let expires: Date?
+    let installed: Bool
+
+    var body: some View {
+        Text(text)
+            .font(.subheadline.monospacedDigit().weight(.medium))
+            .foregroundStyle(color)
+            .accessibilityLabel(expires.map { "Expire \($0.formatted(date: .abbreviated, time: .shortened))" } ?? text)
+    }
+
+    static func text(_ expires: Date?, installed: Bool) -> String {
+        guard let expires else { return installed ? "" : String(localized: "Non installée") }
+        let seconds = expires.timeIntervalSinceNow
+        if seconds <= 0 { return String(localized: "Expirée") }
+        let days = Int((seconds / 86_400).rounded(.down))
+        if days >= 1 { return days == 1 ? String(localized: "1 jour") : String(localized: "\(days) jours") }
+        return String(localized: "\(max(1, Int(seconds / 3600))) h")
+    }
+
+    private var text: String { Self.text(expires, installed: installed) }
+
+    private var color: Color {
+        guard let expires else { return .secondary }
+        let left = expires.timeIntervalSinceNow
+        return left < 86_400 ? .red : left < 2 * 86_400 ? .orange : .secondary
+    }
+}
+
+/// Petit bouton ⓘ : les explications d'une section, affichées dans une bulle.
+struct InfoNote<Content: View>: View {
+    @ViewBuilder var content: Content
+    @State private var shown = false
+
+    var body: some View {
+        HStack {
+            Spacer()
+            Button { shown = true } label: {
+                Image(systemName: "info.circle").imageScale(.medium).foregroundStyle(Color.accentColor)
+            }
+            .buttonStyle(.borderless)
+            .accessibilityLabel("Informations")
+            .popover(isPresented: $shown) {
+                content
+                    .font(.callout)
+                    .foregroundStyle(.primary)
+                    .textCase(nil)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding()
+                    .frame(width: 320, alignment: .leading)
+                    .presentationCompactAdaptation(.popover)
+            }
+        }
     }
 }
 
@@ -477,9 +502,9 @@ struct AccountView: View {
                         LabeledContent("Identifiant Apple", value: id)
                         LabeledContent("État", value: model.loggedIn ? "Connecté" : "Connexion au prochain envoi")
                         Button("Oublier cet identifiant", role: .destructive) { model.logout() }
-                    } footer: {
+                    } footer: { InfoNote {
                         Text("Le mot de passe est gardé uniquement dans le trousseau de cet iPhone, pour re-signer les apps sans le retaper.")
-                    }
+                    } }
                     AccountsSection()
                     Section("Compte développeur") {
                         NavigationLink { AppIDsView() } label: { Label("Identifiants d'app", systemImage: "number.square") }
@@ -503,11 +528,8 @@ struct SigningSection: View {
 
     var body: some View {
         Section {
-            Picker("Signer avec", selection: $model.defaultSigner) {
-                Text("Identifiant Apple").tag("apple")
-                ForEach(model.importedCertificates) { cert in
-                    Text(cert.title).tag(cert.id.uuidString)
-                }
+            NavigationLink { SignerPickerView() } label: {
+                LabeledContent("Signé avec", value: model.defaultCertificate?.title ?? (model.appleID ?? String(localized: "Identifiant Apple")))
             }
             NavigationLink {
                 ImportedCertificatesView()
@@ -520,11 +542,11 @@ struct SigningSection: View {
             }
         } header: {
             Text("Signature")
-        } footer: {
+        } footer: { InfoNote {
             Text(model.defaultCertificate == nil
                  ? "Les nouvelles apps sont signées avec ton identifiant Apple (certificat gratuit, 7 jours). Tu peux aussi importer un autre certificat (.p12 + .mobileprovision) : compte développeur payant, entreprise…"
                  : "Les nouvelles apps sont signées avec le certificat importé, sans identifiant Apple. Chaque app garde la signature choisie (touche longuement une app pour la changer).")
-        }
+        } }
     }
 }
 
@@ -538,9 +560,9 @@ struct ImportedCertificatesView: View {
         List {
             Section {
                 Button { adding = true } label: { Label("Importer un certificat…", systemImage: "plus.circle.fill") }
-            } footer: {
+            } footer: { InfoNote {
                 Text("Il faut le certificat (.p12) avec son mot de passe, et le profil (.mobileprovision) qui contient cet iPhone (ou un profil d'entreprise). Le mot de passe est gardé dans le trousseau de l'iPhone.")
-            }
+            } }
             if !model.importedCertificates.isEmpty {
                 Section("Certificats (\(model.importedCertificates.count))") {
                     ForEach(model.importedCertificates) { cert in
@@ -616,9 +638,9 @@ struct ImportCertificateView: View {
                     Button { picking = .profile; showingPicker = true } label: {
                         LabeledContent("Profil (.mobileprovision)", value: profile?.lastPathComponent ?? "Choisir…")
                     }
-                } footer: {
+                } footer: { InfoNote {
                     Text("Exporte le certificat avec sa clé privée en .p12 (Trousseau sur Mac), et télécharge le profil sur developer.apple.com. Le mot de passe peut être vide s'il n'y en a pas.")
-                }
+                } }
                 if let error {
                     Section { Label(error, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red).font(.callout) }
                 }
@@ -685,9 +707,9 @@ struct LoginForm: View {
             }
         } header: {
             Text("Identifiant Apple")
-        } footer: {
+        } footer: { InfoNote {
             Text("Sert à créer le certificat gratuit qui signe tes apps, comme Sideloadly. Un compte Apple secondaire est conseillé. Le mot de passe est envoyé uniquement à Apple.")
-        }
+        } }
     }
 }
 
@@ -704,9 +726,9 @@ struct SettingsView: View {
                     Button(model.hasPairing ? "Remplacer GPSLocal-iPhone.plist" : "Importer GPSLocal-iPhone.plist") { importing = true }
                 } header: {
                     Text("Appairage")
-                } footer: {
+                } footer: { InfoNote {
                     Text("Le même fichier que GPS Local, créé une fois avec gpslocal-pair sur un Mac ou un PC.")
-                }
+                } }
                 Section {
                     LabeledContent("IP (tunnel)") {
                         TextField("10.7.0.1", text: $model.deviceIP)
@@ -723,9 +745,9 @@ struct SettingsView: View {
                     }
                 } header: {
                     Text("Connexion")
-                } footer: {
+                } footer: { InfoNote {
                     Text("Le serveur anisette fournit les identifiants de « machine » demandés par Apple à la connexion ; il ne reçoit jamais ton mot de passe. Changement pris en compte en quittant cet onglet.")
-                }
+                } }
                 Section {
                     Toggle("Re-signer automatiquement", isOn: $model.autoRefresh)
                         .onChange(of: model.autoRefresh) { _, on in if on { model.requestNotifications() } }
@@ -744,11 +766,16 @@ struct SettingsView: View {
                     }
                 } header: {
                     Text("Re-signature automatique")
-                } footer: {
+                } footer: { InfoNote {
                     Text("Les apps (puis Sideload Local lui-même) sont re-signées à l'ouverture de l'app et en arrière-plan quand iOS le permet. Pour une heure fixe : app Raccourcis › Automatisation › Heure de la journée › action « Re-signer les apps » › Exécuter immédiatement. LocalDevVPN doit être connecté (active « Connexion à la demande »). Si Apple demande un code, une notification te prévient.")
-                }
+                } }
                 Section {
                     NavigationLink { AppearanceView() } label: { Label("Apparence, couleur et icône", systemImage: "paintpalette") }
+                    NavigationLink { LanguageView() } label: {
+                        LabeledContent {
+                            Text(Bundle.main.preferredLocalizations.first == "en" ? "English" : "Français")
+                        } label: { Label("Langue", systemImage: "globe") }
+                    }
                     NavigationLink { AnisetteServersView() } label: {
                         LabeledContent {
                             Text(URL(string: model.anisetteURL)?.host ?? model.anisetteURL)
@@ -763,9 +790,9 @@ struct SettingsView: View {
                     .onDelete { $0.forEach(model.removeIPAFolder(at:)) }
                 } header: {
                     Text("Dossiers où chercher les IPA")
-                } footer: {
+                } footer: { InfoNote {
                     Text("Les .ipa de ces dossiers s'affichent dans l'onglet Apps avec « Installer » et « Signer ». Ajoute un dossier (Téléchargements…) avec le bouton + de l'onglet Apps ; glisse vers la gauche pour en retirer un.")
-                }
+                } }
                 Section {
                     // Comme « Journal » : une ligne avec la flèche à droite, qui ouvre l'écran
                     // Mises à jour (« Rechercher une mise à jour », version installée).
@@ -785,9 +812,9 @@ struct SettingsView: View {
                     NavigationLink("Journal") { JournalView() }
                 } header: {
                     Text("Diagnostic")
-                } footer: {
+                } footer: { InfoNote {
                     Text("Tout ce que fait l'app, étape par étape. En cas de problème, partage-le : il ne contient ni ton mot de passe ni tes jetons.")
-                }
+                } }
                 CreditsSection(app: "Sideload Local")
             }
             .navigationTitle("Réglages")
@@ -1128,9 +1155,9 @@ struct AppIDsView: View {
                 if let error = model.accountError {
                     Label(error, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red).font(.caption)
                 }
-            } footer: {
+            } footer: { InfoNote {
                 Text("Compte gratuit : 10 identifiants créés par période de 7 jours. Attention : en supprimer un ne rend pas d'emplacement tout de suite, Apple compte ceux créés sur 7 jours ; la place revient à la date d'expiration.")
-            }
+            } }
             Section("Identifiants (\(model.appIDs.count))") {
                 ForEach(model.appIDs) { item in
                     VStack(alignment: .leading, spacing: 2) {
@@ -1170,9 +1197,9 @@ struct CertificatesView: View {
                 if let error = model.accountError {
                     Label(error, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red).font(.caption)
                 }
-            } footer: {
+            } footer: { InfoNote {
                 Text("Compte gratuit : 2 certificats au maximum. Révoquer un certificat empêche de s'ouvrir les apps signées avec lui (par exemple via Sideloadly sur ce PC ou ce Mac) jusqu'à leur réinstallation.")
-            }
+            } }
             Section("Certificats (\(model.certificates.count))") {
                 ForEach(model.certificates) { cert in
                     HStack(spacing: 12) {

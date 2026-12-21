@@ -254,6 +254,15 @@ final class AppModel: ObservableObject {
         append("« \(app.name) » sera signée avec : \(certificate(key: key)?.title ?? "Identifiant Apple").")
     }
 
+    /// Signe cette app avec le compte Apple `email`.
+    func setAppleAccount(_ email: String, for app: SideloadedApp) {
+        guard let i = apps.firstIndex(where: { $0.id == app.id }) else { return }
+        apps[i].signer = "apple"
+        apps[i].appleAccount = email
+        LibraryStore.save(apps)
+        append("« \(app.name) » sera signée avec le compte \(Self.censor(email)).")
+    }
+
     /// Importe un .p12 (avec son mot de passe) et son profil. Retourne un avertissement éventuel.
     func importCertificate(p12: URL, profile: URL, password: String) throws -> String? {
         let (cert, warning) = try CertificateStore.importCertificate(p12: p12, profile: profile, password: password, pairing: PairingStore.load())
