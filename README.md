@@ -31,8 +31,24 @@ Sideload Local signe l'IPA avec ton identifiant Apple, comme Sideloadly ou AltSt
 - **Ajouter une app** : bouton **+** dans l'onglet Apps, ou « Ouvrir avec Sideload Local » depuis Fichiers ou Safari sur un fichier `.ipa`.
 - **Installer** puis, tous les 7 jours, **Re-signer**. L'IPA reste gardée dans l'app pour ça.
 - **Re-signer Sideload Local** : bouton dans l'onglet Apps. iOS ferme l'app pendant la mise à jour, c'est normal.
+- **Re-signature automatique** (Réglages) : tes apps, puis Sideload Local lui-même, sont re-signées toutes seules avant d'expirer. Voir ci-dessous.
 - **Compte › Identifiants d'app** et **Compte › Certificats** : voir et gérer ce qu'Apple a enregistré sur ton compte.
 - **Journal** (Compte ou Réglages) : tout ce que fait l'app, à partager en cas de problème. Il ne contient ni mot de passe ni jeton.
+
+## Re-signature automatique
+
+Dans **Réglages › Re-signature automatique** :
+
+- **Re-signer automatiquement** : activé par défaut.
+- **Quand** : de la veille de l'expiration (par défaut) jusqu'à 6 jours avant.
+
+La re-signature se lance :
+
+1. **à l'ouverture de l'app**, si une app (ou Sideload Local) arrive à échéance ;
+2. **en arrière-plan**, quand iOS le permet (souvent la nuit, en charge) ;
+3. **à heure fixe avec Raccourcis**, le plus fiable : app Raccourcis › Automatisation › **+** › Heure de la journée (ex. 4 h, tous les jours) › **Exécuter immédiatement** › action **« Re-signer les apps »** de Sideload Local.
+
+Les apps sont re-signées d'abord, Sideload Local en dernier (iOS ferme l'app pendant sa propre mise à jour). Pour que ça marche sans toi, active **Connexion à la demande** dans LocalDevVPN. Si Apple redemande un code de validation, une notification te prévient : ouvre l'app et re-signe.
 
 ## Limites d'un compte Apple gratuit
 
@@ -77,6 +93,12 @@ Structure :
 - `Vendor/isideload/` : [isideload](https://github.com/nab138/isideload) (MIT), avec une connexion anisette plus robuste.
 
 ## Nouveautés
+
+### 1.2
+
+- Re-signature automatique des apps et de Sideload Local lui-même, avec délai réglable (de la veille à 6 jours avant l'expiration).
+- Action Raccourcis « Re-signer les apps » pour une automatisation à heure fixe.
+- Re-signature en arrière-plan quand iOS le permet, notifications en cas de réussite ou de problème.
 
 ### 1.1
 

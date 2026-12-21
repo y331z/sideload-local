@@ -1,5 +1,7 @@
 import Foundation
 import UIKit
+import BackgroundTasks
+import UserNotifications
 
 /// Question posée à l'utilisateur pendant une opération (code 2FA, certificats).
 struct Prompt: Identifiable {
@@ -28,6 +30,21 @@ struct CertificateItem: Identifiable, Hashable {
 
 @MainActor
 final class AppModel: ObservableObject {
+    /// Instance unique : partagée par l'interface, l'action Raccourcis et la tâche d'arrière-plan.
+    static let shared = AppModel()
+
+    /// Re-signature automatique (à l'ouverture et en arrière-plan).
+    @Published var autoRefresh: Bool = UserDefaults.standard.object(forKey: "autoRefresh") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(autoRefresh, forKey: "autoRefresh"); scheduleBackgroundRefresh() }
+    }
+    /// Combien de jours avant l'expiration re-signer (1 = la veille).
+    @Published var refreshDaysBefore: Int = UserDefaults.standard.object(forKey: "refreshDaysBefore") as? Int ?? 1 {
+        didSet { UserDefaults.standard.set(refreshDaysBefore, forKey: "refreshDaysBefore"); scheduleBackgroundRefresh() }
+    }
+    /// Résumé de la dernière re-signature automatique.
+    @Published private(set) var lastAutoSummary = ""
+    private var autoRunning = false
+    private var lastAutoAttempt: Date?
     @Published private(set) var appIDs: [AppIDItem] = []
     @Published private(set) var appIDsLeft: String?
     @Published private(set) var certificates: [CertificateItem] = []
@@ -228,7 +245,8 @@ final class AppModel: ObservableObject {
     // MARK: - Installation
 
     /// Signe et installe (ou re-signe) une app de la bibliothèque.
-    func install(_ app: SideloadedApp) async {
+    @discardableResult
+    func install(_ app: SideloadedApp) async -> Bool {
         await run(app.id) {
             let reuse = app.bundleID.map(Self.baseBundleID)
             let (bundleID, name) = try await self.signAndInstall(app.ipaURL, reuse: reuse)
@@ -243,7 +261,8 @@ final class AppModel: ObservableObject {
     }
 
     /// Re-signe Sideload Local lui-même pour 7 jours de plus. iOS ferme l'app à la fin.
-    func refreshSelf() async {
+    @discardableResult
+    func refreshSelf() async -> Bool {
         await run(UUID()) {
             let copy = FileManager.default.temporaryDirectory.appendingPathComponent("self/SideloadLocal.app")
             try? FileManager.default.removeItem(at: copy.deletingLastPathComponent())
@@ -279,9 +298,10 @@ final class AppModel: ObservableObject {
         return plist["ExpirationDate"] as? Date
     }()
 
-    private func run(_ id: UUID, _ work: @escaping () async throws -> Void) async {
-        guard !isBusy else { return }
-        guard hasPairing else { append("Importe d'abord GPSLocal-iPhone.plist (Réglages)."); return }
+    /// Vrai si le travail a réussi.
+    private func run(_ id: UUID, _ work: @escaping () async throws -> Void) async -> Bool {
+        guard !isBusy else { return false }
+        guard hasPairing else { append("Importe d'abord GPSLocal-iPhone.plist (Réglages)."); return false }
         busyApp = id
         progress = 0
         let task = UIApplication.shared.beginBackgroundTask(withName: "install")
@@ -293,10 +313,15 @@ final class AppModel: ObservableObject {
         do {
             try await ensureLoggedIn()
             try await work()
+            return true
         } catch {
             report(error)
+            lastError = error.localizedDescription
+            return false
         }
     }
+
+    private var lastError = ""
 
     private func ensureLoggedIn() async throws {
         if loggedIn { return }
@@ -391,6 +416,16 @@ final class AppModel: ObservableObject {
         let semaphore = DispatchSemaphore(value: 0)
         var answer: String?
         DispatchQueue.main.async {
+            // En arrière-plan personne ne peut répondre : on annule et on prévient.
+            if UIApplication.shared.applicationState == .background {
+                self.append("Question \(kind) en arrière-plan : annulée")
+                Self.notify("Sideload Local a besoin de toi",
+                            kind == .twoFactor ? "Apple demande un code de validation : ouvre Sideload Local et re-signe tes apps."
+                                               : "Ouvre Sideload Local pour terminer la re-signature.")
+                answer = nil
+                semaphore.signal()
+                return
+            }
             self.append("Question affichée : \(kind)")
             self.prompt = Prompt(kind: kind, text: text) { value in
                 DispatchQueue.main.async { self.append(value == nil ? "Réponse : annulé" : "Réponse donnée") }
@@ -401,4 +436,111 @@ final class AppModel: ObservableObject {
         semaphore.wait()
         return answer
     }
+
+    // MARK: - Re-signature automatique
+
+    static let backgroundTaskID = "local.sideloadlocal.refresh"
+
+    enum Trigger: String { case open = "ouverture de l'app", shortcut = "Raccourcis", background = "arrière-plan", manual = "bouton" }
+
+    /// Date à partir de laquelle une app qui expire à `expires` est re-signée.
+    func refreshDate(_ expires: Date) -> Date { expires.addingTimeInterval(-Double(refreshDaysBefore) * 86_400) }
+
+    var appsToRefresh: [SideloadedApp] {
+        apps.filter { app in app.expiresAt.map { refreshDate($0) <= Date() } ?? false }
+    }
+
+    var selfNeedsRefresh: Bool { selfExpiresAt.map { refreshDate($0) <= Date() } ?? false }
+
+    /// Prochaine re-signature prévue (apps installées et Sideload Local).
+    var nextAutoRefresh: Date? {
+        ([selfExpiresAt] + apps.map(\.expiresAt)).compactMap { $0 }.map(refreshDate).min()
+    }
+
+    /// Re-signe ce qui expire bientôt, puis Sideload Local lui-même en dernier
+    /// (iOS ferme l'app pendant sa propre mise à jour). Vrai si tout a réussi.
+    @discardableResult
+    func autoRefreshNow(_ trigger: Trigger) async -> Bool {
+        if trigger == .open || trigger == .background {
+            guard autoRefresh else { return true }
+        }
+        if trigger == .open, let last = lastAutoAttempt, Date().timeIntervalSince(last) < 15 * 60 { return true }
+        guard !autoRunning, !isBusy else { lastAutoSummary = "Une opération est déjà en cours."; return false }
+        guard hasPairing, Credentials.email != nil else {
+            lastAutoSummary = "Importe le fichier d'appairage et connecte ton identifiant Apple d'abord."
+            if trigger != .open { append(lastAutoSummary) }
+            return false
+        }
+        let due = appsToRefresh
+        let selfDue = selfNeedsRefresh
+        guard !due.isEmpty || selfDue else {
+            lastAutoSummary = "Rien à re-signer pour l'instant."
+            if trigger != .open { append(lastAutoSummary) }
+            scheduleBackgroundRefresh()
+            return true
+        }
+        lastAutoAttempt = Date()
+        autoRunning = true
+        defer { autoRunning = false; scheduleBackgroundRefresh() }
+        append("Re-signature automatique (\(trigger.rawValue)) : \(due.count) app(s)\(selfDue ? " + Sideload Local" : "")")
+
+        var done: [String] = []
+        for app in due {
+            guard await install(app) else {
+                lastAutoSummary = "Échec pour \(app.name) : \(lastError)"
+                Self.notify("Re-signature impossible", "\(app.name) : \(lastError)")
+                return false
+            }
+            done.append(app.name)
+        }
+        lastAutoSummary = done.isEmpty ? "" : "Re-signée(s) : \(done.joined(separator: ", "))."
+        if selfDue {
+            if UIApplication.shared.applicationState != .active {
+                Self.notify("Sideload Local re-signé", (lastAutoSummary + " Sideload Local se met à jour.").trimmingCharacters(in: .whitespaces))
+            }
+            // Si tout va bien, iOS ferme l'app ici.
+            guard await refreshSelf() else {
+                lastAutoSummary += " Échec pour Sideload Local : \(lastError)"
+                Self.notify("Re-signature de Sideload Local impossible", lastError)
+                return false
+            }
+        } else if UIApplication.shared.applicationState != .active {
+            Self.notify("Apps re-signées", lastAutoSummary)
+        }
+        return true
+    }
+
+    /// À appeler au lancement, avant la fin du démarrage de l'app.
+    nonisolated static func registerBackgroundTask() {
+        BGTaskScheduler.shared.register(forTaskWithIdentifier: backgroundTaskID, using: nil) { task in
+            let work = Task { @MainActor in
+                let ok = await AppModel.shared.autoRefreshNow(.background)
+                task.setTaskCompleted(success: ok)
+            }
+            task.expirationHandler = { work.cancel() }
+        }
+    }
+
+    /// Demande à iOS de lancer la re-signature en arrière-plan à la prochaine échéance.
+    func scheduleBackgroundRefresh() {
+        BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: Self.backgroundTaskID)
+        guard autoRefresh, let next = nextAutoRefresh else { return }
+        let request = BGProcessingTaskRequest(identifier: Self.backgroundTaskID)
+        request.requiresNetworkConnectivity = true
+        request.requiresExternalPower = false
+        request.earliestBeginDate = max(next, Date().addingTimeInterval(15 * 60))
+        do { try BGTaskScheduler.shared.submit(request) } catch { append("Arrière-plan non planifié : \(error.localizedDescription)") }
+    }
+
+    func requestNotifications() {
+        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
+    }
+
+    nonisolated static func notify(_ title: String, _ body: String) {
+        let content = UNMutableNotificationContent()
+        content.title = title
+        content.body = body
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil))
+    }
+
 }

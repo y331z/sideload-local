@@ -1,5 +1,6 @@
 import SwiftUI
 import UniformTypeIdentifiers
+import AppIntents
 
 extension UTType {
     static let ipa = UTType(importedAs: "com.apple.itunes.ipa")
@@ -7,7 +8,12 @@ extension UTType {
 
 @main
 struct SideloadLocalApp: App {
-    @StateObject private var model = AppModel()
+    @StateObject private var model = AppModel.shared
+    @Environment(\.scenePhase) private var scenePhase
+
+    init() {
+        AppModel.registerBackgroundTask()
+    }
 
     var body: some Scene {
         WindowGroup {
@@ -19,7 +25,41 @@ struct SideloadLocalApp: App {
             .environmentObject(model)
             .onOpenURL { url in if url.pathExtension.lowercased() == "ipa" { model.importIPA(url) } }
             .sheet(item: $model.prompt) { prompt in PromptView(prompt: prompt) }
+            .onChange(of: scenePhase) { _, phase in
+                switch phase {
+                case .active: Task { await model.autoRefreshNow(.open) }
+                case .background: model.scheduleBackgroundRefresh()
+                default: break
+                }
+            }
+            .task { if model.autoRefresh { model.requestNotifications() } }
         }
+    }
+}
+
+// MARK: - Raccourcis
+
+/// « Re-signer les apps » : à mettre dans une automatisation Raccourcis
+/// (ex. tous les jours à 4 h, exécuter immédiatement).
+struct RefreshAppsIntent: AppIntent {
+    static var title: LocalizedStringResource = "Re-signer les apps"
+    static var description = IntentDescription("Re-signe les apps qui expirent bientôt, puis Sideload Local lui-même. LocalDevVPN doit être connecté.")
+    static var openAppWhenRun = true
+
+    @MainActor
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        let model = AppModel.shared
+        await model.autoRefreshNow(.shortcut)
+        return .result(dialog: IntentDialog(stringLiteral: model.lastAutoSummary.isEmpty ? "Terminé." : model.lastAutoSummary))
+    }
+}
+
+struct SideloadLocalShortcuts: AppShortcutsProvider {
+    static var appShortcuts: [AppShortcut] {
+        AppShortcut(intent: RefreshAppsIntent(),
+                    phrases: ["Re-signer les apps avec \(.applicationName)"],
+                    shortTitle: "Re-signer les apps",
+                    systemImageName: "arrow.clockwise")
     }
 }
 
@@ -93,7 +133,9 @@ struct AppRow: View {
                 VStack(alignment: .leading) {
                     Text(app.name).font(.headline)
                     if let expires = app.expiresAt {
-                        Text(expires < Date() ? "Expirée : re-signe-la" : "Expire \(expires.formatted(.relative(presentation: .named)))")
+                        Text(expires < Date() ? "Expirée : re-signe-la"
+                             : model.autoRefresh ? "Expire \(expires.formatted(.relative(presentation: .named))) · re-signée auto \(model.refreshDate(expires).formatted(.relative(presentation: .named)))"
+                             : "Expire \(expires.formatted(.relative(presentation: .named)))")
                             .font(.caption)
                             .foregroundStyle(expires < Date().addingTimeInterval(24 * 3600) ? .red : .secondary)
                     } else {
@@ -218,6 +260,27 @@ struct SettingsView: View {
                     Text("Connexion")
                 } footer: {
                     Text("Le serveur anisette fournit les identifiants de « machine » demandés par Apple à la connexion ; il ne reçoit jamais ton mot de passe. Changement pris en compte en quittant cet onglet.")
+                }
+                Section {
+                    Toggle("Re-signer automatiquement", isOn: $model.autoRefresh)
+                        .onChange(of: model.autoRefresh) { _, on in if on { model.requestNotifications() } }
+                    Stepper(value: $model.refreshDaysBefore, in: 1...6) {
+                        LabeledContent("Quand", value: model.refreshDaysBefore == 1 ? "la veille de l'expiration" : "\(model.refreshDaysBefore) jours avant")
+                    }
+                    if let next = model.nextAutoRefresh {
+                        LabeledContent("Prochaine", value: next <= Date() ? "dès que possible" : next.formatted(date: .abbreviated, time: .shortened))
+                    }
+                    Button("Re-signer maintenant ce qui expire bientôt") {
+                        Task { await model.autoRefreshNow(.manual) }
+                    }
+                    .disabled(model.isBusy)
+                    if !model.lastAutoSummary.isEmpty {
+                        Text(model.lastAutoSummary).font(.caption).foregroundStyle(.secondary)
+                    }
+                } header: {
+                    Text("Re-signature automatique")
+                } footer: {
+                    Text("Les apps (puis Sideload Local lui-même) sont re-signées à l'ouverture de l'app et en arrière-plan quand iOS le permet. Pour une heure fixe : app Raccourcis › Automatisation › Heure de la journée › action « Re-signer les apps » › Exécuter immédiatement. LocalDevVPN doit être connecté (active « Connexion à la demande »). Si Apple demande un code, une notification te prévient.")
                 }
                 Section {
                     NavigationLink("Journal") { JournalView() }
