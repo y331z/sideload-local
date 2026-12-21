@@ -698,19 +698,19 @@ struct SettingsView: View {
                     Text("Les .ipa de ces dossiers s'affichent dans l'onglet Apps avec « Installer » et « Signer ». Ajoute un dossier (Téléchargements…) avec le bouton + de l'onglet Apps ; glisse vers la gauche pour en retirer un.")
                 }
                 Section {
-                    Button { model.showUpdates = true } label: {
-                        LabeledContent {
+                    // Comme « Journal » : une ligne avec la flèche à droite, qui ouvre l'écran
+                    // Mises à jour (« Rechercher une mise à jour », version installée).
+                    NavigationLink { UpdateView() } label: {
+                        HStack {
+                            Label("Mises à jour", systemImage: "arrow.down.circle")
+                            Spacer()
                             if model.latestKnownUpdate != nil {
                                 Text("1").font(.caption.bold()).foregroundStyle(.white)
                                     .frame(minWidth: 20, minHeight: 20).background(Circle().fill(.green))
-                            } else {
-                                Text(AppModel.currentVersion)
+                                    .accessibilityLabel("Mise à jour disponible")
                             }
-                        } label: {
-                            Label("Mises à jour", systemImage: "arrow.down.circle")
                         }
                     }
-                    .foregroundStyle(.primary)
                 }
                 Section {
                     NavigationLink("Journal") { JournalView() }

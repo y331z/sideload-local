@@ -110,6 +110,7 @@ Structure :
 - **Apps déjà signées** : détection des apps installées et signées sur l'iPhone (Sideloadly, AltStore, certificat…), ajoutées à « Mes apps » avec l'expiration de leur profil et leur icône.
 - Correction : re-signer (ou remplacer) une app installée sous un identifiant emprunté à une autre app la ré-installait comme une deuxième app (nouvel identifiant consommé, données perdues) dès qu'il restait des identifiants libres. Elle garde maintenant son identifiant.
 - Correction : une erreur 503 passagère des serveurs d'Apple (« Failed to get xcode token », « Service Temporarily Unavailable ») faisait échouer la connexion, les identifiants d'app ou l'installation. L'app réessaie maintenant automatiquement, avec une attente croissante (2, 4, 8, 15 s), et affiche un message clair si Apple reste indisponible.
+- Réglages › **Mises à jour** est maintenant une ligne avec une flèche (comme Journal) : on voit qu'on peut la toucher pour ouvrir l'écran et rechercher une mise à jour.
 - Un message s'affiche quand on lance une installation alors qu'une autre est en cours (avant : rien ne se passait).
 
 ### 1.6
