@@ -39,6 +39,8 @@ struct SideloadedApp: Codable, Identifiable, Hashable {
     var installedAt: Date?
     /// Icône extraite de l'IPA (PNG), dans le dossier de la bibliothèque.
     var iconFile: String?
+    /// CFBundleIdentifier d'origine de l'IPA.
+    var sourceBundleID: String?
 
     var ipaURL: URL { LibraryStore.directory.appendingPathComponent(fileName) }
     var iconURL: URL? { iconFile.map { LibraryStore.directory.appendingPathComponent($0) } }
@@ -84,6 +86,7 @@ enum LibraryStore {
         let iconURL = directory.appendingPathComponent(icon)
         guard let info = readIPAInfo(app.ipaURL, iconURL: iconURL) else { return false }
         if !info.name.isEmpty, app.installedAt == nil { app.name = info.name }
+        if !info.bundleID.isEmpty { app.sourceBundleID = info.bundleID }
         app.iconFile = FileManager.default.fileExists(atPath: iconURL.path) ? icon : nil
         return true
     }

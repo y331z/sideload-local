@@ -72,6 +72,11 @@ final class AppModel: ObservableObject {
         let info = Bundle.main.infoDictionary
         append("Sideload Local \(info?["CFBundleShortVersionString"] ?? "?") (\(info?["CFBundleIdentifier"] ?? "?")), iOS \(UIDevice.current.systemVersion)")
         loadMissingIcons()
+        if let pending = UserDefaults.standard.string(forKey: "pendingSelfUpdate") {
+            UserDefaults.standard.removeObject(forKey: "pendingSelfUpdate")
+            let now = info?["CFBundleShortVersionString"] as? String ?? "?"
+            append(now != pending ? "Sideload Local mis à jour : \(pending) → \(now)." : "Sideload Local réinstallé (\(now)).")
+        }
         append("Appairage : \(hasPairing ? "présent" : "absent"), IP \(deviceIP), anisette \(anisetteURL), identifiant Apple : \(Credentials.email.map(Self.censor) ?? "aucun")")
     }
 
@@ -144,6 +149,12 @@ final class AppModel: ObservableObject {
     func importIPA(_ url: URL) {
         do {
             let app = try LibraryStore.importIPA(url)
+            // Une nouvelle version de Sideload Local : mise à jour sur place, pas une app de plus.
+            if isSelf(app) {
+                append("IPA de Sideload Local : mise à jour sous l'identifiant actuel (\(selfBaseID)).")
+                Task { await updateSelf(from: app) }
+                return
+            }
             apps.insert(app, at: 0)
             LibraryStore.save(apps)
             append("IPA ajoutée : \(app.name)")
@@ -266,9 +277,42 @@ final class AppModel: ObservableObject {
     // MARK: - Installation
 
     /// Signe et installe (ou re-signe) une app de la bibliothèque.
+    /// Identifiant (sans le suffixe d'équipe) sous lequel Sideload Local est installé.
+    var selfBaseID: String { Self.baseBundleID(Bundle.main.bundleIdentifier ?? "") }
+
+    /// Vrai si cette IPA est Sideload Local lui-même (version d'origine ou déjà installée).
+    func isSelf(_ app: SideloadedApp) -> Bool {
+        let original = Bundle.main.object(forInfoDictionaryKey: "SLBaseBundleIdentifier") as? String
+        let ids = [app.sourceBundleID, app.bundleID.map(Self.baseBundleID)].compactMap { $0 }
+        return ids.contains { $0 == selfBaseID || $0 == original }
+    }
+
+    /// Installe une nouvelle IPA de Sideload Local par-dessus l'app actuelle, sous le
+    /// même identifiant : pas de deuxième copie, pas de nouvel identifiant consommé.
+    /// iOS ferme l'app à la fin de l'installation : c'est normal.
+    @discardableResult
+    func updateSelf(from app: SideloadedApp) async -> Bool {
+        let current = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
+        if isBusy { append("Une installation est en cours : rajoute l'IPA de Sideload Local quand elle est finie.") }
+        let ok = await run(UUID()) {
+            let dir = try await self.engine.prepareApp(app.ipaURL, bundleID: self.selfBaseID)
+            UserDefaults.standard.set(current, forKey: "pendingSelfUpdate")
+            self.append("Mise à jour de Sideload Local… (l'app va se fermer)")
+            _ = try await self.signAndInstall(dir, reuse: self.selfBaseID)
+        }
+        // On n'arrive ici que si iOS n'a pas fermé l'app (échec ou installation différée).
+        if !ok { UserDefaults.standard.removeObject(forKey: "pendingSelfUpdate") }
+        try? FileManager.default.removeItem(at: app.ipaURL)
+        if let icon = app.iconURL { try? FileManager.default.removeItem(at: icon) }
+        apps.removeAll { $0.id == app.id }
+        LibraryStore.save(apps)
+        return ok
+    }
+
     @discardableResult
     func install(_ app: SideloadedApp) async -> Bool {
-        await run(app.id) {
+        if isSelf(app) { return await updateSelf(from: app) }
+        return await run(app.id) {
             let reuse = app.bundleID.map(Self.baseBundleID)
             let (bundleID, name) = try await self.signAndInstall(app.ipaURL, reuse: reuse)
             if let index = self.apps.firstIndex(where: { $0.id == app.id }) {
@@ -468,7 +512,8 @@ final class AppModel: ObservableObject {
     func refreshDate(_ expires: Date) -> Date { expires.addingTimeInterval(-Double(refreshDaysBefore) * 86_400) }
 
     var appsToRefresh: [SideloadedApp] {
-        apps.filter { app in app.expiresAt.map { refreshDate($0) <= Date() } ?? false }
+        // Sideload Local lui-même est re-signé à part, en dernier.
+        apps.filter { app in !isSelf(app) && (app.expiresAt.map { refreshDate($0) <= Date() } ?? false) }
     }
 
     var selfNeedsRefresh: Bool { selfExpiresAt.map { refreshDate($0) <= Date() } ?? false }

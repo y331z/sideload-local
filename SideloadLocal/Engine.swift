@@ -112,6 +112,12 @@ final class Engine: @unchecked Sendable {
         try await run { if let error = take(call()) { throw EngineError(message: error) } }
     }
 
+    /// Copie de l'IPA sous l'identifiant `bundleID` (dossier .app à installer).
+    func prepareApp(_ ipa: URL, bundleID: String) async throws -> URL {
+        let path = try await text { sl_prepare_app(self.handle, ipa.path, bundleID, $0) }
+        return URL(fileURLWithPath: path, isDirectory: true)
+    }
+
     func listAppIDs() async throws -> String { try await text { sl_list_app_ids(self.handle, $0) } }
     func deleteAppID(_ id: String) async throws { try await simple { sl_delete_app_id(self.handle, id) } }
     func listCertificates() async throws -> String { try await text { sl_list_certificates(self.handle, $0) } }

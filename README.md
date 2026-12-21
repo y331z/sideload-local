@@ -30,6 +30,7 @@ Sideload Local signe l'IPA avec ton identifiant Apple, comme Sideloadly ou AltSt
 
 - **Ajouter une app** : bouton **+** dans l'onglet Apps, ou « Ouvrir avec Sideload Local » depuis Fichiers ou Safari sur un fichier `.ipa`.
 - **Installer** puis, tous les 7 jours, **Re-signer**. L'IPA reste gardée dans l'app pour ça.
+- **Mettre à jour Sideload Local** : ajoute la nouvelle `SideloadLocal.ipa` avec **+**. Elle s'installe par-dessus l'app actuelle, sous le même identifiant, puis iOS ferme l'app : rouvre-la.
 - **Re-signer Sideload Local** : bouton dans l'onglet Apps. iOS ferme l'app pendant la mise à jour, c'est normal.
 - **Re-signature automatique** (Réglages) : tes apps, puis Sideload Local lui-même, sont re-signées toutes seules avant d'expirer. Voir ci-dessous.
 - **Compte › Identifiants d'app** et **Compte › Certificats** : voir et gérer ce qu'Apple a enregistré sur ton compte.
@@ -93,6 +94,11 @@ Structure :
 - `Vendor/isideload/` : [isideload](https://github.com/nab138/isideload) (MIT), avec une connexion anisette plus robuste.
 
 ## Nouveautés
+
+### 1.3.1
+
+- Mettre à jour Sideload Local depuis lui-même est sûr : ajoute la nouvelle IPA avec **+**, l'app s'installe par-dessus elle-même sous son identifiant actuel. Plus de deuxième copie, pas de nouvel identifiant consommé, pas de question à répondre. iOS ferme l'app à la fin : c'est normal, rouvre-la.
+- La re-signature automatique ne traite plus une IPA de Sideload Local comme une app ordinaire (elle se re-signe toujours en dernier).
 
 ### 1.3
 

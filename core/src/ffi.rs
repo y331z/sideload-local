@@ -326,3 +326,18 @@ pub unsafe extern "C" fn sl_ipa_info(
     lines_out(info.bundle_id, out_bundle_id);
     true
 }
+
+/// Prépare `ipa_path` sous l'identifiant `bundle_id` (mise à jour de Sideload Local).
+/// `out_path` : dossier .app à passer à sl_install (à libérer). Retourne NULL ou l'erreur.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sl_prepare_app(engine: *mut SlEngine, ipa_path: *const c_char, bundle_id: *const c_char, out_path: *mut *mut c_char) -> *mut c_char {
+    let Some(sl) = (unsafe { engine.as_mut() }) else { return to_c("moteur absent") };
+    let (Some(ipa), Some(id)) = (unsafe { from_c(ipa_path) }, unsafe { from_c(bundle_id) }) else { return to_c("argument invalide") };
+    match sl.engine.prepare_with_bundle_id(std::path::Path::new(&ipa), &id) {
+        Ok(dir) => {
+            lines_out(dir.to_string_lossy().into_owned(), out_path);
+            std::ptr::null_mut()
+        }
+        Err(e) => to_c(e),
+    }
+}

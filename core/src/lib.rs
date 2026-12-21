@@ -301,6 +301,13 @@ impl Engine {
         Ok(())
     }
 
+    /// Extrait l'IPA dans la copie de travail en lui donnant l'identifiant `bundle_id`
+    /// (sert à mettre à jour Sideload Local sous l'identifiant qu'il utilise déjà).
+    /// La copie est supprimée à la fin de l'installation suivante.
+    pub fn prepare_with_bundle_id(&self, ipa: &std::path::Path, bundle_id: &str) -> Result<PathBuf> {
+        prepare_app(ipa, &self.data_dir, Some(bundle_id))
+    }
+
     /// Signe l'IPA avec l'identifiant Apple puis l'installe à travers le tunnel.
     pub async fn sign_and_install(
         &mut self,
