@@ -228,3 +228,10 @@
 "Source · %lld app(s)" = "Source · %lld app(s)";
 "Lien d'un dépôt GitHub, lien direct vers une .ipa, ou source AltStore." = "Link to a GitHub repository, a direct link to an .ipa, or an AltStore source.";
 "Une source AltStore / SideStore (lien .json) donne une liste d'apps à installer. Un lien GitHub (github.com/…/…) ajoute la dernière .ipa du dépôt à Mes apps et le garde comme source. Un dépôt qui ne publie que des .deb ne peut pas servir : un .deb est un tweak pour iPhone jailbreaké, pas une app." = "An AltStore / SideStore source (.json link) gives a list of apps. A GitHub link (github.com/…/…) adds the repository's latest .ipa to My apps and keeps it as its source. A repository that only publishes .deb files can't be used: a .deb is a tweak for jailbroken iPhones, not an app.";
+"Sideload Local %@" = "Sideload Local %@";
+"Mis à jour depuis la %@" = "Updated from %@";
+"Nouveautés %@" = "What's new in %@";
+"Corrections" = "Fixes";
+"Corrections %@" = "Fixes in %@";
+"Mise à jour installée" = "Update installed";
+"Continuer" = "Continue";

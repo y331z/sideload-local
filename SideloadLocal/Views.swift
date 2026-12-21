@@ -31,6 +31,7 @@ struct SideloadLocalApp: App {
             .tint((AccentChoice(rawValue: accent) ?? .violet).color)
             .preferredColorScheme(theme == "light" ? .light : theme == "dark" ? .dark : nil)
             .transaction { if reduceAnimations { $0.animation = nil } }
+            .sheet(item: $model.whatsNew) { info in WhatsNewView(info: info) }
             .sheet(item: $model.linkFlow) { flow in LinkFlowView(flow: flow).environmentObject(model) }
             .sheet(item: $model.limitPrompt) { prompt in LimitPromptView(prompt: prompt).environmentObject(model) }
             .alert("Sideload Local", isPresented: Binding(get: { model.linkMessage != nil && model.prompt == nil },

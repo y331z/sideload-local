@@ -213,6 +213,8 @@ final class AppModel: ObservableObject {
     @Published var linkMessage: String?
     /// Ajout depuis un lien : chargement (barre), puis aperçu à confirmer.
     @Published var linkFlow: LinkFlow?
+    /// Notes de la mise à jour qui vient d'être installée.
+    @Published var whatsNew: WhatsNew?
     @Published var linkProgress: Double = 0
     /// Avancée du téléchargement en cours pour l'aperçu (nil : pas de téléchargement).
     var downloadFraction: Double?
@@ -227,11 +229,19 @@ final class AppModel: ObservableObject {
         let info = Bundle.main.infoDictionary
         append("Sideload Local \(info?["CFBundleShortVersionString"] ?? "?") (\(info?["CFBundleIdentifier"] ?? "?")), iOS \(UIDevice.current.systemVersion)")
         loadMissingIcons()
-        if let pending = UserDefaults.standard.string(forKey: "pendingSelfUpdate") {
+        let now = info?["CFBundleShortVersionString"] as? String ?? "?"
+        let pending = UserDefaults.standard.string(forKey: "pendingSelfUpdate")
+        if let pending {
             UserDefaults.standard.removeObject(forKey: "pendingSelfUpdate")
-            let now = info?["CFBundleShortVersionString"] as? String ?? "?"
             append(now != pending ? "Sideload Local mis à jour : \(pending) → \(now)." : "Sideload Local réinstallé (\(now)).")
         }
+        // Notes de version : au premier lancement d'une version plus récente que la précédente.
+        if let previous = UserDefaults.standard.string(forKey: "lastSeenVersion") ?? pending,
+           Self.isNewer(now, than: previous) {
+            let notes = ReleaseNotes.between(previous, and: now)
+            if !notes.isEmpty { whatsNew = WhatsNew(from: previous, to: now, notes: notes) }
+        }
+        UserDefaults.standard.set(now, forKey: "lastSeenVersion")
         append("Appairage : \(hasPairing ? "présent" : "absent"), IP \(deviceIP), anisette \(anisetteURL), identifiant Apple : \(Credentials.email.map(Self.censor) ?? "aucun")")
     }
 
@@ -1270,7 +1280,7 @@ final class AppModel: ObservableObject {
     static var author: String { String(repository.split(separator: "/").first ?? "") }
 
     /// Vrai si `a` est une version plus récente que `b` (1.10 > 1.9, 1.3.1 > 1.3).
-    static func isNewer(_ a: String, than b: String) -> Bool {
+    nonisolated static func isNewer(_ a: String, than b: String) -> Bool {
         let parse = { (v: String) in v.trimmingCharacters(in: CharacterSet(charactersIn: "vV ")).split(separator: ".").map { Int($0.prefix { $0.isNumber }) ?? 0 } }
         let x = parse(a), y = parse(b)
         for i in 0..<max(x.count, y.count) {

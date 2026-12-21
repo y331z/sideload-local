@@ -103,6 +103,10 @@ Structure :
 
 ## Nouveautés
 
+### 1.9.2
+
+- Notes de version courtes à l'ouverture, après chaque mise à jour (nouveautés, et corrections s'il y en a).
+
 ### 1.9.1
 
 - **Ajouter un lien ou une source n'installe plus rien.** Une barre de progression s'affiche (au moins 1,2 s, le temps que le clavier se range), puis une fenêtre montre l'**icône**, le **nom**, la **version** et le **développeur** de l'app, avec **Annuler** ou **Ajouter aux apps**. L'app rejoint « Mes apps » sans être signée ni installée : tu l'installes quand tu veux depuis son détail.

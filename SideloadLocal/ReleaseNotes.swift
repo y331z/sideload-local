@@ -1,0 +1,92 @@
+import SwiftUI
+
+/// Notes de version, courtes, affichées après une mise à jour de Sideload Local.
+/// À compléter à chaque version : nouveautés, et corrections seulement s'il y en a.
+struct ReleaseNote: Identifiable {
+    var id: String { version }
+    let version: String
+    let new: [String]
+    let fixes: [String]
+}
+
+enum ReleaseNotes {
+    static let all: [ReleaseNote] = [
+        ReleaseNote(version: "1.9.2",
+                    new: ["Notes de version après chaque mise à jour."],
+                    fixes: []),
+        ReleaseNote(version: "1.9.1",
+                    new: ["Ajouter un lien ou une source n'installe plus rien : aperçu, puis « Ajouter aux apps »."],
+                    fixes: []),
+        ReleaseNote(version: "1.9",
+                    new: ["Liste des apps épurée (version et temps restant).",
+                          "Explications derrière les boutons ⓘ.",
+                          "Écran « Signé avec » : comptes, certificats, révocation.",
+                          "Choix de la langue (français, anglais)."],
+                    fixes: []),
+        ReleaseNote(version: "1.8",
+                    new: ["Mises à jour des apps depuis GitHub ou une source AltStore.",
+                          "Toutes les versions et retour en arrière.",
+                          "Plusieurs comptes Apple.",
+                          "Gestion de la limite de 3 apps.",
+                          "Thèmes, couleurs et icônes de l'app."],
+                    fixes: []),
+        ReleaseNote(version: "1.7",
+                    new: ["Certificats importés (.p12).",
+                          "IPA de l'iPhone : Installer ou Signer.",
+                          "Détection des apps déjà signées."],
+                    fixes: ["Erreur 503 d'Apple à la connexion.",
+                            "Re-signer une app sous un identifiant emprunté créait une deuxième app."]),
+    ]
+
+    /// Notes des versions installées entre `old` (exclue) et `new` (incluse), la plus récente d'abord.
+    static func between(_ old: String, and new: String) -> [ReleaseNote] {
+        all.filter { AppModel.isNewer($0.version, than: old) && !AppModel.isNewer($0.version, than: new) }
+    }
+}
+
+/// Mise à jour qui vient d'être installée : de `from` à `to`.
+struct WhatsNew: Identifiable {
+    var id: String { to }
+    let from: String
+    let to: String
+    let notes: [ReleaseNote]
+}
+
+/// Fenêtre « Mise à jour installée », au premier lancement d'une nouvelle version.
+struct WhatsNewView: View {
+    let info: WhatsNew
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    HStack(spacing: 14) {
+                        AppIconView(url: Bundle.main.url(forResource: "AppIcon60x60@2x", withExtension: "png"), size: 56)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("Sideload Local \(info.to)").font(.headline)
+                            Text("Mis à jour depuis la \(info.from)").font(.subheadline).foregroundStyle(.secondary)
+                        }
+                    }
+                    .padding(.vertical, 4)
+                }
+                ForEach(info.notes) { note in
+                    if !note.new.isEmpty {
+                        Section(info.notes.count > 1 ? "Nouveautés \(note.version)" : "Nouveautés") {
+                            ForEach(note.new, id: \.self) { Label($0, systemImage: "sparkles") }
+                        }
+                    }
+                    if !note.fixes.isEmpty {
+                        Section(info.notes.count > 1 ? "Corrections \(note.version)" : "Corrections") {
+                            ForEach(note.fixes, id: \.self) { Label($0, systemImage: "wrench.and.screwdriver") }
+                        }
+                    }
+                }
+            }
+            .navigationTitle("Mise à jour installée")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { Button("Continuer") { dismiss() }.fontWeight(.semibold) }
+        }
+        .presentationDetents([.medium, .large])
+    }
+}
