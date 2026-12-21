@@ -103,6 +103,13 @@ Structure :
 
 ## Nouveautés
 
+### 1.9
+
+- **Liste « Mes apps » épurée** : icône, nom, version et temps restant (« 6 jours »). Touche une app (flèche à droite) pour tout le reste : installer, re-signer, versions, source, signature, retirer de l'iPhone, ajouter l'IPA.
+- **Moins de texte** : les explications de chaque section sont derrière un petit bouton **ⓘ**. Le journal n'est plus dans l'onglet Apps (il reste dans Réglages).
+- **« Signé avec »** (Compte, et dans le détail de chaque app) : un écran avec tes comptes Apple et tes certificats importés, leur temps restant et s'ils sont **révoqués ou non** (vérification auprès d'Apple).
+- **Langue** (Réglages) : français ou anglais, ou la langue de l'iPhone.
+
 ### 1.8
 
 - **Mises à jour des apps** : donne une source à une app (lien GitHub ou source AltStore / SideStore). Une bannière verte « Nouvelle version de GPS Local : 1.3 → 1.4 » s'affiche dans Apps et dans le nouvel onglet **Sources**, avec **Mettre à jour** ou **Ignorer cette version**.
