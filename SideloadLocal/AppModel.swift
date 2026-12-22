@@ -243,6 +243,7 @@ final class AppModel: ObservableObject {
         sl_log_init(Self.journalURL.path)
         let info = Bundle.main.infoDictionary
         append("Sideload Local \(info?["CFBundleShortVersionString"] ?? "?") (\(info?["CFBundleIdentifier"] ?? "?")), iOS \(UIDevice.current.systemVersion)")
+        SourceStore.installBuiltin()
         loadMissingIcons()
         publishWidget()
         LiveProgress.endOrphans()

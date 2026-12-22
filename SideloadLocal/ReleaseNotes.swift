@@ -13,6 +13,7 @@ enum ReleaseNotes {
     static let all: [ReleaseNote] = [
         ReleaseNote(version: "2.0.0",
                     new: ["Un vrai Store : à la une, nouveautés, catégories, captures d'écran et recherche dans toutes tes sources.",
+                          "Sources officielles déjà installées (AltStore, SideStore, UTM, DolphiniOS), et un bouton + pour en ajouter.",
                           "Téléchargements avec file d'attente, pause et reprise, même app fermée.",
                           "« Tout mettre à jour » et « Tout re-signer », avec l'avancée globale.",
                           "Modifier une app avant de la signer : nom, icône, identifiant, iOS minimum, tweaks (.dylib, .deb).",

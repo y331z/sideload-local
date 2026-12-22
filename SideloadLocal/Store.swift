@@ -37,6 +37,8 @@ final class StoreModel: ObservableObject {
     @Published private(set) var loading = false
     /// Sources qui n'ont pas répondu.
     @Published private(set) var failed: [String] = []
+    /// Nom annoncé par chaque source lue.
+    @Published private(set) var names: [String: String] = [:]
     private var loadedLinks: [String] = []
     private var loadedAt = Date.distantPast
 
@@ -44,7 +46,11 @@ final class StoreModel: ObservableObject {
         let links = SourceStore.userSources
         guard !loading, force || links != loadedLinks || Date().timeIntervalSince(loadedAt) > 3600 else { return }
         loading = true
-        defer { loading = false }
+        defer {
+            loading = false
+            // Source ajoutée ou supprimée pendant la lecture : on relit.
+            if SourceStore.userSources != links { Task { await load() } }
+        }
         let results = await withTaskGroup(of: (Int, String, SourceClient.Catalog?).self) { group in
             for (i, link) in links.enumerated() {
                 group.addTask {
@@ -59,7 +65,8 @@ final class StoreModel: ObservableObject {
         var list: [StoreApp] = []
         var bad: [String] = []
         for (_, link, catalog) in results {
-            guard let catalog else { bad.append(URL(string: link)?.host ?? link); continue }
+            guard let catalog else { bad.append(SourceStore.name(link)); continue }
+            names[link] = catalog.name
             var seen = Set<String>()
             for app in catalog.apps where !app.versions.isEmpty && seen.insert(app.bundleID).inserted {
                 list.append(StoreApp(app: app, link: link, sourceName: catalog.name, featured: catalog.featured.contains(app.bundleID)))
@@ -96,6 +103,7 @@ struct StoreView: View {
     @ObservedObject private var store = StoreModel.shared
     @ObservedObject private var downloads = DownloadManager.shared
     @State private var query = ""
+    @State private var adding = false
 
     private var featured: [StoreApp] {
         let chosen = store.apps.filter(\.featured)
@@ -116,7 +124,11 @@ struct StoreView: View {
             .navigationTitle("Store")
             .searchable(text: $query, prompt: "Apps, développeurs")
             .navigationDestination(for: StoreApp.self) { StoreAppView(item: $0) }
+            .modifier(AddSourceSheet(isPresented: $adding))
             .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { adding = true } label: { Image(systemName: "plus") }.accessibilityLabel("Ajouter une source")
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     NavigationLink { DownloadsView() } label: {
                         Image(systemName: downloads.active.isEmpty ? "arrow.down.circle" : "arrow.down.circle.fill")
@@ -165,7 +177,7 @@ struct StoreView: View {
                         Image(systemName: "bag").font(.largeTitle).foregroundStyle(.secondary)
                         Text(SourceStore.userSources.isEmpty ? "Ajoute une source pour remplir le Store." : "Aucune app dans tes sources.").font(.headline)
                         Text("Une source est un lien AltStore ou SideStore (.json) qui donne une liste d'apps.").font(.caption).foregroundStyle(.secondary)
-                        NavigationLink("Ajouter une source") { SourcesView() }.foregroundStyle(Color.accentColor)
+                        Button("Ajouter une source") { adding = true }.buttonStyle(.borderedProminent)
                     }
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: .infinity)
@@ -384,5 +396,75 @@ struct UpdateAllButton: View {
             Button { Task { await model.updateAll() } } label: { Label("Tout mettre à jour", systemImage: "square.and.arrow.down.on.square") }
                 .disabled(model.isBusy || model.batch != nil)
         }
+    }
+}
+
+// MARK: - Ajouter une source
+
+/// Feuille du bouton « + » : un lien, ou une source proposée.
+struct AddSourceSheet: ViewModifier {
+    @EnvironmentObject private var model: AppModel
+    @Binding var isPresented: Bool
+    /// Lien à lire une fois la feuille fermée : l'aperçu s'ouvre dans sa propre feuille.
+    @State private var pending: String?
+
+    func body(content: Content) -> some View {
+        content.sheet(isPresented: $isPresented, onDismiss: {
+            if let link = pending { pending = nil; model.startLink(link) }
+        }) {
+            AddSourceView { link in pending = link; isPresented = false }.environmentObject(model)
+        }
+    }
+}
+
+struct AddSourceView: View {
+    @EnvironmentObject private var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+    let open: (String) -> Void
+    @State private var link = ""
+
+    private var trimmed: String { link.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    HStack {
+                        TextField("Lien de la source", text: $link)
+                            .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+                            .submitLabel(.done)
+                            .onSubmit { if !trimmed.isEmpty { open(trimmed) } }
+                        PasteButton(payloadType: String.self) { texts in
+                            Task { @MainActor in link = texts.first ?? link }
+                        }
+                        .labelStyle(.iconOnly).buttonBorderShape(.capsule)
+                    }
+                    Button("Ajouter") { open(trimmed) }.disabled(trimmed.isEmpty || model.isBusy)
+                } footer: { InfoNote {
+                    Text("Une source AltStore / SideStore (lien .json) donne une liste d'apps à installer. Un lien GitHub (github.com/…/…) ajoute la dernière .ipa du dépôt à Mes apps et le garde comme source. Un dépôt qui ne publie que des .deb ne peut pas servir : un .deb est un tweak pour iPhone jailbreaké, pas une app.")
+                } }
+                Section("Sources proposées") {
+                    ForEach(SourceStore.builtin) { source in
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(source.name)
+                                Text(source.about).font(.caption).foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            if SourceStore.userSources.contains(source.link) {
+                                Image(systemName: "checkmark.circle.fill").foregroundStyle(.green).accessibilityLabel("Ajoutée")
+                            } else {
+                                Button { model.addUserSource(source.link) } label: { Image(systemName: "plus.circle.fill").font(.title3) }
+                                    .buttonStyle(.borderless).accessibilityLabel("Ajouter")
+                            }
+                        }
+                    }
+                }
+            }
+            .navigationTitle("Ajouter une source")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { Button("Fermer") { dismiss() } }
+        }
+        .presentationDetents([.medium, .large])
     }
 }

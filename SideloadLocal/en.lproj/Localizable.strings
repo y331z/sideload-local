@@ -397,3 +397,11 @@
 "Ouvrir avec JIT" = "Open with JIT";
 "Outils" = "Tools";
 "Modifier : nom, icône, identifiant, iOS minimum, tweaks. Dupliquer : une deuxième copie avec d'autres données. JIT : accélère les émulateurs ; à refaire à chaque ouverture, et sur iOS 26 et plus il ne marche pas avec toutes les apps ni tous les iPhone. Le mode développeur doit être activé." = "Edit: name, icon, identifier, minimum iOS, tweaks. Duplicate: a second copy with separate data. JIT: speeds up emulators; needed each time you open the app, and on iOS 26 and later it doesn't work with every app or iPhone. Developer Mode must be on.";
+"Delta et les apps de l'équipe AltStore" = "Delta and the AltStore team's apps";
+"L'app SideStore" = "The SideStore app";
+"Émulateurs, jeux et outils choisis par SideStore" = "Emulators, games and tools picked by SideStore";
+"Machines virtuelles (Windows, Linux…)" = "Virtual machines (Windows, Linux…)";
+"Émulateur GameCube et Wii (JIT conseillé)" = "GameCube and Wii emulator (JIT recommended)";
+"Lien de la source" = "Source link";
+"Sources proposées" = "Suggested sources";
+"Glisse une source vers la gauche pour la supprimer." = "Swipe a source left to delete it.";

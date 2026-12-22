@@ -479,7 +479,8 @@ struct UpdateCard: View {
 
 struct SourcesView: View {
     @EnvironmentObject private var model: AppModel
-    @State private var newSource = ""
+    @State private var adding = false
+    @ObservedObject private var store = StoreModel.shared
 
     var body: some View {
         List {
@@ -539,25 +540,18 @@ struct SourcesView: View {
                 Section {
                     ForEach(SourceStore.userSources, id: \.self) { link in
                         NavigationLink { CatalogView(link: link) } label: {
-                            Label(URL(string: link)?.host ?? link, systemImage: "shippingbox")
+                            Label(SourceStore.name(link), systemImage: "shippingbox")
                         }
                     }
                     .onDelete { $0.map { SourceStore.userSources[$0] }.forEach(model.removeUserSource) }
-                    TextField("Lien d'une source AltStore ou d'un dépôt GitHub", text: $newSource)
-                        .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
-                    Button("Ajouter") {
-                        let link = newSource
-                        newSource = ""
-                        model.startLink(link)
-                    }
-                    .disabled(newSource.isEmpty || model.isBusy)
+                    Button { adding = true } label: { Label("Ajouter une source", systemImage: "plus") }
                 } header: {
                     Text("Mes sources")
-                } footer: { InfoNote {
-                    Text("Une source AltStore / SideStore (lien .json) donne une liste d'apps à installer. Un lien GitHub (github.com/…/…) ajoute la dernière .ipa du dépôt à Mes apps et le garde comme source. Un dépôt qui ne publie que des .deb ne peut pas servir : un .deb est un tweak pour iPhone jailbreaké, pas une app.")
-                } }
+                } footer: { Text("Glisse une source vers la gauche pour la supprimer.") }
             }
             .navigationTitle("Sources")
+            .modifier(AddSourceSheet(isPresented: $adding))
+            .toolbar { Button { adding = true } label: { Image(systemName: "plus") }.accessibilityLabel("Ajouter une source") }
             .refreshable { await model.checkAppUpdates(manual: true) }
     }
 }

@@ -246,6 +246,38 @@ enum SourceClient {
 // MARK: - Sources enregistrées
 
 enum SourceStore {
+    struct Builtin: Identifiable, Hashable {
+        var id: String { link }
+        let name: String
+        let about: String
+        let link: String
+    }
+
+    /// Sources officielles, déjà là à la première ouverture. On peut les supprimer.
+    static let builtin: [Builtin] = [
+        Builtin(name: "AltStore", about: String(localized: "Delta et les apps de l'équipe AltStore"), link: "https://apps.altstore.io"),
+        Builtin(name: "SideStore", about: String(localized: "L'app SideStore"), link: "https://apps.sidestore.io"),
+        Builtin(name: "SideStore Team Picks", about: String(localized: "Émulateurs, jeux et outils choisis par SideStore"), link: "https://community-apps.sidestore.io/sidecommunity.json"),
+        Builtin(name: "UTM", about: String(localized: "Machines virtuelles (Windows, Linux…)"), link: "https://alt.getutm.app"),
+        Builtin(name: "DolphiniOS", about: String(localized: "Émulateur GameCube et Wii (JIT conseillé)"), link: "https://altstore.oatmealdome.me"),
+    ]
+
+    /// Ajoute chaque source préinstallée une seule fois : supprimée, elle ne revient pas.
+    static func installBuiltin() {
+        let key = "builtinSourcesAdded"
+        let done = UserDefaults.standard.stringArray(forKey: key) ?? []
+        let new = builtin.map(\.link).filter { !done.contains($0) }
+        guard !new.isEmpty else { return }
+        let mine = userSources
+        userSources = mine + new.filter { !mine.contains($0) }
+        UserDefaults.standard.set(done + new, forKey: key)
+    }
+
+    /// Nom lisible d'une source : celui qu'elle annonce, sinon le nôtre, sinon son site.
+    @MainActor static func name(_ link: String) -> String {
+        StoreModel.shared.names[link] ?? builtin.first { $0.link == link }?.name ?? URL(string: link)?.host ?? link
+    }
+
     /// Sources AltStore ajoutées par l'utilisateur.
     static var userSources: [String] {
         get { UserDefaults.standard.stringArray(forKey: "altSources") ?? [] }
