@@ -866,3 +866,123 @@ struct LinkFlowView: View {
         .controlSize(.large)
     }
 }
+
+
+// MARK: - Connexion (Wi‑Fi requis pour LocalDevVPN)
+
+/// État court : « Wi‑Fi » en vert, « Données mobiles » en orange.
+struct ConnectionBadge: View {
+    @ObservedObject private var network = NetworkMonitor.shared
+
+    var body: some View {
+        Label(network.summary, systemImage: network.wifi ? "wifi" : network.cellular ? "antenna.radiowaves.left.and.right" : "wifi.slash")
+            .foregroundStyle(network.wifi ? .green : .orange)
+    }
+}
+
+/// Bannière en haut de l'onglet Apps quand l'iPhone n'est pas en Wi‑Fi.
+struct WiFiBanner: View {
+    @EnvironmentObject private var model: AppModel
+    @ObservedObject private var network = NetworkMonitor.shared
+
+    var body: some View {
+        if !network.wifi {
+            Section {
+                NavigationLink { ConnectionView() } label: {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Label(network.online ? "Données mobiles : Wi‑Fi requis" : "Hors ligne", systemImage: "wifi.exclamationmark")
+                            .font(.subheadline.bold()).foregroundStyle(.orange)
+                        Text(model.waitingForWiFi.isEmpty
+                             ? String(localized: "Installer et re-signer attendent le Wi‑Fi. Signer en IPA, sources et mises à jour marchent.")
+                             : String(localized: "\(model.waitingForWiFi.count) installation(s) en attente du Wi‑Fi."))
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Réglages › État de la connexion : ce qui marche en 4G, ce qui attend le Wi‑Fi.
+struct ConnectionView: View {
+    @EnvironmentObject private var model: AppModel
+    @ObservedObject private var network = NetworkMonitor.shared
+
+    var body: some View {
+        List {
+            Section {
+                status("Wi‑Fi", network.wifi ? String(localized: "Connecté") : String(localized: "Non connecté"), ok: network.wifi)
+                status("Données mobiles", network.cellular ? String(localized: "Disponibles") : String(localized: "Indisponibles"), ok: network.cellular)
+                status("Internet", network.online ? String(localized: "Accessible") : String(localized: "Hors ligne"), ok: network.online)
+                status("LocalDevVPN (iPhone)", network.wifi ? String(localized: "Utilisable") : String(localized: "Wi‑Fi requis"), ok: network.wifi)
+            } header: {
+                Text("État")
+            } footer: { InfoNote {
+                Text("LocalDevVPN ne marche qu'en Wi‑Fi (allumer le Wi‑Fi sans se connecter à un réseau ne suffit pas). Sans Wi‑Fi, tout ce qui parle à l'iPhone attend ; ce qui ne parle qu'à Internet marche aussi en données mobiles. Les installations en attente partent toutes seules dès que le Wi‑Fi revient, l'app ouverte.")
+            } }
+
+            Section("En données mobiles") {
+                capability("Signer une app en IPA (Fichiers)", works: true)
+                capability("Mises à jour des apps, sources, téléchargements", works: true)
+                capability("Comptes Apple, certificats, identifiants d'app", works: true)
+                capability("Installer ou re-signer une app", works: false)
+                capability("Mettre à jour Sideload Local", works: false)
+                capability("Détecter les apps de l'iPhone", works: false)
+            }
+
+            if !model.waitingForWiFi.isEmpty {
+                Section("En attente du Wi‑Fi") {
+                    ForEach(model.apps.filter { model.waitingForWiFi.contains($0.id) }) { app in
+                        HStack(spacing: 12) {
+                            AppIconView(url: app.iconURL, size: 32)
+                            Text(app.name)
+                            Spacer()
+                            Image(systemName: "wifi.exclamationmark").foregroundStyle(.orange)
+                        }
+                        .swipeActions { Button("Annuler", role: .destructive) { model.cancelWaiting(app) } }
+                    }
+                    if network.wifi {
+                        Button("Installer maintenant") { Task { await model.processWiFiQueue(refresh: false) } }
+                            .disabled(model.isBusy)
+                    }
+                }
+            }
+
+            Section {
+                Button { NetworkMonitor.openWiFiSettings() } label: { Label("Ouvrir les réglages Wi‑Fi", systemImage: "wifi") }
+                Button { NetworkMonitor.openAppSettings() } label: { Label("Autorisations de Sideload Local (réseau local)", systemImage: "lock.shield") }
+                Button {
+                    Task { await model.detectInstalledApps(manual: true) }
+                } label: {
+                    HStack {
+                        Label("Tester la connexion à l'iPhone", systemImage: "iphone.radiowaves.left.and.right")
+                        Spacer()
+                        if model.detectingApps { ProgressView().controlSize(.small) }
+                    }
+                }
+                .disabled(model.isBusy)
+                if !model.deviceSummary.isEmpty {
+                    Text(model.deviceSummary).font(.caption).foregroundStyle(.secondary)
+                }
+            } header: {
+                Text("Réglages de connexion")
+            }
+        }
+        .navigationTitle("Connexion")
+    }
+
+    private func status(_ title: LocalizedStringKey, _ value: String, ok: Bool) -> some View {
+        LabeledContent {
+            Label(value, systemImage: ok ? "checkmark.circle.fill" : "xmark.circle.fill")
+                .foregroundStyle(ok ? .green : .orange)
+        } label: { Text(title) }
+    }
+
+    private func capability(_ title: LocalizedStringKey, works: Bool) -> some View {
+        Label {
+            Text(title)
+        } icon: {
+            Image(systemName: works ? "checkmark.circle.fill" : "wifi.exclamationmark").foregroundStyle(works ? .green : .orange)
+        }
+    }
+}

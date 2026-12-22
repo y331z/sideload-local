@@ -75,7 +75,7 @@ Les apps sont re-signées d'abord, Sideload Local en dernier (iOS ferme l'app pe
 | Message | Solution |
 |---|---|
 | `Vérification de l'appairage …` | L'iPhone ne fait plus confiance au fichier d'appairage (réinitialisation, mise à jour, autre ordinateur). Branche l'iPhone au Mac/PC, touche **Se fier**, refais `GPSLocal-iPhone.plist` avec `gpslocal-pair` et réimporte-le. |
-| `Pas de Wi‑Fi : la mise à jour de Sideload Local lui-même…` | La mise à jour de Sideload Local passe seulement en Wi‑Fi. Les autres apps s'installent aussi en données mobiles. |
+| `Wi‑Fi requis` / « Connexion impossible » | LocalDevVPN ne marche qu'en Wi‑Fi : connecte l'iPhone à un réseau Wi‑Fi. Les installations demandées en 4G partent toutes seules au retour du Wi‑Fi. |
 | `Tunnel Remote Pairing … délai dépassé` | LocalDevVPN n'est pas connecté, ou l'IP dans Réglages n'est pas `10.7.0.1`. |
 | `-22406` / mot de passe refusé | Vérifie le mot de passe. Depuis la version 1.1, l'e-mail est automatiquement mis en minuscules (une majuscule faisait refuser le mot de passe). |
 | `anisette` / `provision` | Le serveur anisette est bloqué (DNS chiffré, bloqueur, contrôle parental). Essaie un autre serveur dans Réglages, par exemple `https://ani.sidestore.io`. |
@@ -103,6 +103,15 @@ Structure :
 - `Vendor/isideload/` : [isideload](https://github.com/nab138/isideload) (MIT), avec une connexion anisette plus robuste.
 
 ## Nouveautés
+
+### 1.9.9
+
+- **LocalDevVPN ne marche qu'en Wi‑Fi** (allumer le Wi‑Fi sans réseau ne suffit pas). Sideload Local suit maintenant l'état du réseau :
+  - **en Wi‑Fi**, tout marche ;
+  - **en données mobiles**, ce qui parle à l'iPhone (installer, re-signer, mettre à jour Sideload Local, détecter les apps) affiche « Connexion impossible : Wi‑Fi requis » avec un bouton **Réglages Wi‑Fi** ; une installation demandée est mise **en attente** et part toute seule dès que le Wi‑Fi revient ; la re-signature automatique attend aussi, sans erreur ni notification ;
+  - ce qui ne parle qu'à Internet marche aussi en 4G : signer en IPA, sources, mises à jour des apps, comptes, certificats.
+- **Réglages › État de la connexion** : Wi‑Fi, données mobiles, Internet, ce qui marche en 4G, les installations en attente, et un test de la connexion à l'iPhone.
+- Bannière orange en haut de l'onglet Apps quand l'iPhone n'est pas en Wi‑Fi.
 
 ### 1.9.8
 

@@ -215,6 +215,13 @@ final class AppModel: ObservableObject {
     @Published var linkFlow: LinkFlow?
     /// Notes de la mise à jour qui vient d'être installée.
     @Published var whatsNew: WhatsNew?
+    /// Fenêtre « Connexion impossible : Wi‑Fi requis ».
+    @Published var wifiPrompt: WiFiPrompt?
+    /// Apps à installer dès que le Wi‑Fi revient.
+    @Published var waitingForWiFi: [UUID] = (UserDefaults.standard.stringArray(forKey: "waitingWiFi") ?? []).compactMap(UUID.init) {
+        didSet { UserDefaults.standard.set(waitingForWiFi.map(\.uuidString), forKey: "waitingWiFi") }
+    }
+    private var wifiObserver: NSObjectProtocol?
     @Published var linkProgress: Double = 0
     /// Avancée du téléchargement en cours pour l'aperçu (nil : pas de téléchargement).
     var downloadFraction: Double?
@@ -246,6 +253,11 @@ final class AppModel: ObservableObject {
             UserDefaults.standard.removeObject(forKey: "rpPort")
         }
         UserDefaults.standard.set(now, forKey: "lastSeenVersion")
+        // Le Wi‑Fi revient : on installe ce qui attendait.
+        _ = NetworkMonitor.shared
+        wifiObserver = NotificationCenter.default.addObserver(forName: .wifiCameBack, object: nil, queue: .main) { _ in
+            Task { @MainActor in await AppModel.shared.processWiFiQueue() }
+        }
         append("Appairage : \(hasPairing ? "présent" : "absent"), IP \(deviceIP), anisette \(anisetteURL), identifiant Apple : \(Credentials.email.map(Self.censor) ?? "aucun")")
     }
 
@@ -645,7 +657,7 @@ final class AppModel: ObservableObject {
         if isBusy { append("Une installation est en cours : rajoute l'IPA de Sideload Local quand elle est finie.") }
         let cert = selfCertificate
         let ok = await run(UUID(), needsAccount: cert == nil) {
-            guard await WiFi.isConnected() else { throw EngineError(message: WiFi.selfMessage) }
+            guard await WiFi.isConnected else { throw EngineError(message: WiFi.required) }
             let dir = try await self.engine.prepareApp(app.ipaURL, bundleID: self.selfBaseID)
             UserDefaults.standard.set(current, forKey: "pendingSelfUpdate")
             self.append("Mise à jour de Sideload Local… (l'app va se fermer)")
@@ -682,7 +694,18 @@ final class AppModel: ObservableObject {
             switchAccount(wanted)
         }
         pendingAccountSwitch = nil
-        if await installOnce(app) { return true }
+        if await installOnce(app) {
+            waitingForWiFi.removeAll { $0 == app.id }
+            return true
+        }
+        // Pas de Wi‑Fi : l'app s'installera toute seule dès que le Wi‑Fi revient.
+        if lastError.contains(WiFi.marker) {
+            if !waitingForWiFi.contains(app.id) { waitingForWiFi.append(app.id) }
+            let text = String(localized: "« \(app.name) » s'installera toute seule dès que l'iPhone sera en Wi‑Fi.")
+            append(text)
+            if UIApplication.shared.applicationState == .active { wifiPrompt = WiFiPrompt(queued: text) }
+            return false
+        }
         // Plus d'identifiant d'app sur ce compte : on réessaie avec le compte choisi.
         if let next = pendingAccountSwitch, next != Credentials.email {
             pendingAccountSwitch = nil
@@ -696,6 +719,26 @@ final class AppModel: ObservableObject {
             if !candidates.isEmpty { limitPrompt = LimitPrompt(app: app, candidates: candidates) }
         }
         return false
+    }
+
+    /// Le Wi‑Fi est revenu (ou l'app s'ouvre en Wi‑Fi) : installe ce qui attendait, puis
+    /// fait la re-signature automatique qui attendait aussi.
+    func processWiFiQueue(refresh: Bool = true) async {
+        guard WiFi.isConnected, UIApplication.shared.applicationState == .active, !isBusy else { return }
+        wifiPrompt = nil
+        let queued = waitingForWiFi
+        if !queued.isEmpty { append("Wi‑Fi revenu : \(queued.count) installation(s) en attente.") }
+        for id in queued {
+            waitingForWiFi.removeAll { $0 == id }
+            guard let app = apps.first(where: { $0.id == id }) else { continue }
+            await install(app)
+        }
+        if refresh { await autoRefreshNow(.open) }
+    }
+
+    func cancelWaiting(_ app: SideloadedApp) {
+        waitingForWiFi.removeAll { $0 == app.id }
+        append("« \(app.name) » n'attend plus le Wi‑Fi.")
     }
 
     /// Apps installées avec un identifiant Apple gratuit (Sideload Local compris) : 3 au maximum.
@@ -947,7 +990,7 @@ final class AppModel: ObservableObject {
     func refreshSelf() async -> Bool {
         let cert = selfCertificate
         return await run(UUID(), needsAccount: cert == nil) {
-            guard await WiFi.isConnected() else { throw EngineError(message: WiFi.selfMessage) }
+            guard await WiFi.isConnected else { throw EngineError(message: WiFi.required) }
             let copy = FileManager.default.temporaryDirectory.appendingPathComponent("self/SideloadLocal.app")
             try? FileManager.default.removeItem(at: copy.deletingLastPathComponent())
             try FileManager.default.createDirectory(at: copy.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -1071,6 +1114,8 @@ final class AppModel: ObservableObject {
     /// tunnel ne répond pas, le port a peut-être changé (redémarrage) : on cherche par Bonjour.
     func withTunnel<T>(needed: Bool = true, _ work: (Data, UInt16) async throws -> T) async throws -> T {
         guard let pairing = PairingStore.load() else { throw EngineError(message: "Fichier d'appairage absent.") }
+        // Sans Wi‑Fi, LocalDevVPN ne marche pas : inutile d'attendre, on le dit tout de suite.
+        if needed, !WiFi.isConnected { throw EngineError(message: WiFi.required) }
         saveSettings()
         let saved = UInt16(exactly: UserDefaults.standard.integer(forKey: "rpPort")) ?? 0
         let known = saved != 0 ? saved : PairingStore.defaultPort(pairing)
@@ -1093,6 +1138,10 @@ final class AppModel: ObservableObject {
     func report(_ error: Error) {
         let text = error.localizedDescription
         append("Erreur : \(text)")
+        if text.contains(WiFi.marker) {
+            if UIApplication.shared.applicationState == .active, wifiPrompt == nil { wifiPrompt = WiFiPrompt(queued: nil) }
+            return
+        }
         if text.contains("PermissionDenied") || text.contains("not permitted") {
             append("→ Autorise Sideload Local dans Réglages › Confidentialité et sécurité › Réseau local.")
         } else if text.contains("Tunnel Remote Pairing") {
@@ -1219,11 +1268,14 @@ final class AppModel: ObservableObject {
             return false
         }
         let due = appsToRefresh
-        var selfDue = selfNeedsRefresh
-        // Sideload Local lui-même ne se re-signe qu'en Wi‑Fi : sans Wi‑Fi, il attend (les autres apps, non).
-        if selfDue, !(await WiFi.isConnected()) {
-            selfDue = false
-            if trigger != .open { append("Sideload Local se re-signera au prochain passage en Wi‑Fi.") }
+        let selfDue = selfNeedsRefresh
+        // LocalDevVPN ne marche qu'en Wi‑Fi : sans Wi‑Fi, on attend, sans erreur ni notification.
+        if (!due.isEmpty || selfDue), !WiFi.isConnected {
+            lastAutoSummary = String(localized: "En attente du Wi‑Fi : la re-signature se fera dès que l'iPhone sera en Wi‑Fi.")
+            if trigger != .open { append(lastAutoSummary) }
+            if trigger == .manual || trigger == .shortcut { wifiPrompt = WiFiPrompt(queued: lastAutoSummary) }
+            scheduleBackgroundRefresh()
+            return false
         }
         guard !due.isEmpty || selfDue else {
             lastAutoSummary = "Rien à re-signer pour l'instant."

@@ -11,6 +11,11 @@ struct ReleaseNote: Identifiable {
 
 enum ReleaseNotes {
     static let all: [ReleaseNote] = [
+        ReleaseNote(version: "1.9.9",
+                    new: ["Détection du Wi‑Fi : sans Wi‑Fi, fenêtre « Connexion impossible » avec un bouton Réglages Wi‑Fi.",
+                          "Les installations faites en données mobiles attendent le Wi‑Fi, puis partent toutes seules.",
+                          "Écran Réglages › État de la connexion : ce qui marche en 4G, ce qui attend le Wi‑Fi, test de la connexion."],
+                    fixes: ["Plus de 20 secondes d'essais inutiles sans Wi‑Fi."]),
         ReleaseNote(version: "1.9.8",
                     new: [],
                     fixes: ["Connexion à l'iPhone refusée un instant : l'app réessaie pendant environ 20 s au lieu de 3.",

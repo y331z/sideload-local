@@ -32,6 +32,15 @@ struct SideloadLocalApp: App {
             .preferredColorScheme(theme == "light" ? .light : theme == "dark" ? .dark : nil)
             .transaction { if reduceAnimations { $0.animation = nil } }
             .sheet(item: $model.whatsNew) { info in WhatsNewView(info: info) }
+            .alert("Connexion impossible", isPresented: Binding(get: { model.wifiPrompt != nil && model.prompt == nil },
+                                                                set: { if !$0 { model.wifiPrompt = nil } }),
+                   presenting: model.wifiPrompt) { _ in
+                Button("Réglages Wi‑Fi") { model.wifiPrompt = nil; NetworkMonitor.openWiFiSettings() }
+                Button("OK", role: .cancel) { model.wifiPrompt = nil }
+            } message: { p in
+                Text(p.queued.map { "LocalDevVPN ne marche qu'en Wi‑Fi. Connecte l'iPhone à un réseau Wi‑Fi.\n\n\($0)" }
+                     ?? String(localized: "LocalDevVPN ne marche qu'en Wi‑Fi. Connecte l'iPhone à un réseau Wi‑Fi, puis réessaie."))
+            }
             .sheet(item: $model.linkFlow) { flow in LinkFlowView(flow: flow).environmentObject(model) }
             .sheet(item: $model.limitPrompt) { prompt in LimitPromptView(prompt: prompt).environmentObject(model) }
             .alert("Sideload Local", isPresented: Binding(get: { model.linkMessage != nil && model.prompt == nil },
@@ -69,6 +78,7 @@ struct SideloadLocalApp: App {
                 case .active: Task {
                     await model.scanIPAs()
                     await model.checkForUpdate()
+                    await model.processWiFiQueue(refresh: false)
                     await model.autoRefreshNow(.open)
                     await model.checkAppUpdates(manual: false)
                 }
@@ -137,6 +147,7 @@ struct AppsView: View {
                     }
                 }
                 UpdateBanner()
+                WiFiBanner()
                 if !model.appsWithUpdates.isEmpty {
                     Section {
                         ForEach(model.appsWithUpdates) { app in
@@ -337,6 +348,10 @@ struct AppRow: View {
                     }
                     Text(app.displayVersion.map { String(localized: "Version \($0)") } ?? (app.hasIPA ? String(localized: "Version inconnue") : String(localized: "IPA à ajouter")))
                         .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    if model.waitingForWiFi.contains(app.id) {
+                        Label("En attente du Wi‑Fi", systemImage: "wifi.exclamationmark")
+                            .font(.caption2).foregroundStyle(.orange)
+                    }
                 }
                 Spacer(minLength: 8)
                 RemainingTime(expires: app.expiresAt, installed: app.isInstalled)
@@ -731,6 +746,11 @@ struct SettingsView: View {
                     Text("Le même fichier que GPS Local, créé une fois avec gpslocal-pair sur un Mac ou un PC.")
                 } }
                 Section {
+                    NavigationLink { ConnectionView() } label: {
+                        LabeledContent {
+                            ConnectionBadge()
+                        } label: { Label("État de la connexion", systemImage: "wifi") }
+                    }
                     LabeledContent("IP (tunnel)") {
                         TextField("10.7.0.1", text: $model.deviceIP)
                             .keyboardType(.numbersAndPunctuation)
@@ -862,6 +882,7 @@ struct UpdateBanner: View {
 /// Écran Mises à jour : rechercher, télécharger (barre d'avancée), journal, redémarrer.
 struct UpdateView: View {
     @EnvironmentObject private var model: AppModel
+    @ObservedObject private var network = NetworkMonitor.shared
 
     var body: some View {
         List {
@@ -874,6 +895,13 @@ struct UpdateView: View {
                     }
                 }
                 .padding(.vertical, 4)
+            }
+            if !network.wifi {
+                Section {
+                    Label("Le téléchargement marche en données mobiles, mais l'installation demande le Wi‑Fi.", systemImage: "wifi.exclamationmark")
+                        .font(.callout).foregroundStyle(.orange)
+                    Button("Ouvrir les réglages Wi‑Fi") { NetworkMonitor.openWiFiSettings() }
+                }
             }
             Section { status } footer: { footer }
             if case .available(let update) = model.updatePhase, !update.notes.isEmpty {
