@@ -875,8 +875,11 @@ struct ConnectionBadge: View {
     @ObservedObject private var network = NetworkMonitor.shared
 
     var body: some View {
-        Label(network.summary, systemImage: network.wifi ? "wifi" : network.cellular ? "antenna.radiowaves.left.and.right" : "wifi.slash")
-            .foregroundStyle(network.wifi ? .green : .orange)
+        HStack(spacing: 5) {
+            Image(systemName: network.wifi ? "wifi" : network.cellular ? "antenna.radiowaves.left.and.right" : "wifi.slash")
+            Text(network.summary)
+        }
+        .foregroundStyle(network.wifi ? .green : .orange)
     }
 }
 
@@ -971,11 +974,17 @@ struct ConnectionView: View {
         .navigationTitle("Connexion")
     }
 
+    /// Une ligne normale : titre à gauche, icône et état à droite.
     private func status(_ title: LocalizedStringKey, _ value: String, ok: Bool) -> some View {
-        LabeledContent {
-            Label(value, systemImage: ok ? "checkmark.circle.fill" : "xmark.circle.fill")
-                .foregroundStyle(ok ? .green : .orange)
-        } label: { Text(title) }
+        HStack {
+            Text(title)
+            Spacer()
+            HStack(spacing: 5) {
+                Image(systemName: ok ? "checkmark.circle.fill" : "xmark.circle.fill")
+                Text(value)
+            }
+            .foregroundStyle(ok ? .green : .orange)
+        }
     }
 
     private func capability(_ title: LocalizedStringKey, works: Bool) -> some View {
