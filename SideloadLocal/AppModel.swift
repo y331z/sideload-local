@@ -837,7 +837,7 @@ final class AppModel: ObservableObject {
     /// ajoute à « Mes apps », avec l'expiration de leur profil. `manual` : bouton.
     func detectInstalledApps(manual: Bool) async {
         if !manual {
-            guard !detectedThisLaunch, hasPairing, !isBusy else { return }
+            guard !detectedThisLaunch, hasPairing, !isBusy, await WiFi.isConnected() else { return }
         }
         guard hasPairing else { deviceSummary = "Importe d'abord GPSLocal-iPhone.plist (Réglages)."; return }
         guard !isBusy else { deviceSummary = "Une autre opération est en cours."; return }
@@ -1066,6 +1066,8 @@ final class AppModel: ObservableObject {
     func withTunnel<T>(needed: Bool = true, _ work: (Data, UInt16) async throws -> T) async throws -> T {
         guard let pairing = PairingStore.load() else { throw EngineError(message: "Fichier d'appairage absent.") }
         saveSettings()
+        // LocalDevVPN ne marche qu'en Wi‑Fi : on le dit tout de suite au lieu de chercher.
+        if needed, !(await WiFi.isConnected()) { throw EngineError(message: WiFi.message) }
         let saved = UInt16(exactly: UserDefaults.standard.integer(forKey: "rpPort")) ?? 0
         let known = saved != 0 ? saved : PairingStore.defaultPort(pairing)
         do {
@@ -1230,6 +1232,13 @@ final class AppModel: ObservableObject {
         }
         let due = appsToRefresh
         let selfDue = selfNeedsRefresh
+        // Sans Wi‑Fi, LocalDevVPN ne marche pas : on attend le Wi‑Fi, sans erreur ni notification.
+        if !due.isEmpty || selfDue, !(await WiFi.isConnected()) {
+            lastAutoSummary = "En attente du Wi‑Fi : la re-signature se fera dès que l'iPhone sera en Wi‑Fi."
+            if trigger != .open { append(lastAutoSummary) }
+            scheduleBackgroundRefresh()
+            return false
+        }
         guard !due.isEmpty || selfDue else {
             lastAutoSummary = "Rien à re-signer pour l'instant."
             if trigger != .open { append(lastAutoSummary) }

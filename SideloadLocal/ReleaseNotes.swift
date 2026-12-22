@@ -11,6 +11,10 @@ struct ReleaseNote: Identifiable {
 
 enum ReleaseNotes {
     static let all: [ReleaseNote] = [
+        ReleaseNote(version: "1.9.5",
+                    new: [],
+                    fixes: ["Sans Wi‑Fi : message clair tout de suite (LocalDevVPN ne marche qu'en Wi‑Fi), plus de longue recherche de port.",
+                            "La re-signature automatique attend le Wi‑Fi au lieu d'échouer."]),
         ReleaseNote(version: "1.9.4",
                     new: [],
                     fixes: ["Moins d'essais à refaire : l'app réessaie seule la connexion à l'iPhone et la session Apple (-22411)."]),

@@ -65,3 +65,38 @@ enum PortScanner {
         }
     }
 }
+
+/// LocalDevVPN ne marche qu'en Wi‑Fi : sans Wi‑Fi, l'iPhone n'ouvre pas son service
+/// d'appairage, inutile d'essayer.
+enum WiFi {
+    private final class Box: @unchecked Sendable {
+        private let lock = NSLock()
+        private var done = false
+        func once(_ body: () -> Void) {
+            lock.lock(); defer { lock.unlock() }
+            guard !done else { return }
+            done = true
+            body()
+        }
+    }
+
+    /// Vrai si l'iPhone est connecté à un réseau Wi‑Fi (vrai aussi si iOS ne répond pas vite).
+    static func isConnected() async -> Bool {
+        await withCheckedContinuation { continuation in
+            let monitor = NWPathMonitor(requiredInterfaceType: .wifi)
+            let queue = DispatchQueue(label: "wifi-check")
+            let box = Box()
+            let finish: @Sendable (Bool) -> Void = { connected in
+                box.once {
+                    monitor.cancel()
+                    continuation.resume(returning: connected)
+                }
+            }
+            monitor.pathUpdateHandler = { path in finish(path.status == .satisfied) }
+            monitor.start(queue: queue)
+            queue.asyncAfter(deadline: .now() + 1) { finish(true) }
+        }
+    }
+
+    static let message = "Pas de Wi‑Fi : LocalDevVPN ne marche qu'en Wi‑Fi. Connecte l'iPhone à un réseau Wi‑Fi, puis réessaie."
+}
