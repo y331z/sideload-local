@@ -11,6 +11,11 @@ struct ReleaseNote: Identifiable {
 
 enum ReleaseNotes {
     static let all: [ReleaseNote] = [
+        ReleaseNote(version: "1.9.8",
+                    new: [],
+                    fixes: ["Connexion à l'iPhone refusée un instant : l'app réessaie pendant environ 20 s au lieu de 3.",
+                            "Certificat importé dont le préfixe d'app diffère de l'équipe : mauvais identifiant d'app, installation refusée (0xe8008015).",
+                            "Le conseil affiché pour cette erreur parlait à tort du serveur anisette."]),
         ReleaseNote(version: "1.9.7",
                     new: [],
                     fixes: ["Sideload Local ne se connecte plus à l'iPhone tout seul à l'ouverture (ça pouvait couper GPS Local).",

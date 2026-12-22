@@ -95,11 +95,33 @@ fn string(dict: &Dictionary, key: &str) -> String {
     dict.get(key).and_then(Value::as_string).unwrap_or_default().to_string()
 }
 
-/// Identifiant d'app du profil sans le préfixe d'équipe (« * », « com.x.* » ou « com.x.app »).
+/// Coupe « PREFIXE.com.x.app » en (préfixe, identifiant). Le préfixe est souvent
+/// l'équipe, mais pas toujours : les anciens comptes ont un préfixe d'app différent
+/// (ex. préfixe 8WS935F83D pour l'équipe Y8PWC7RPQM).
+fn split_app_id(full: &str, fallback_prefix: &str) -> (String, String) {
+    match full.split_once('.') {
+        Some((prefix, rest)) if !prefix.is_empty() && !rest.is_empty() && !prefix.contains('*') => (prefix.to_string(), rest.to_string()),
+        _ => (fallback_prefix.to_string(), full.to_string()),
+    }
+}
+
+/// Préfixe d'identifiant d'app du profil (ApplicationIdentifierPrefix), et l'identifiant
+/// sans ce préfixe (« * », « com.x.* » ou « com.x.app »).
+fn profile_app_id_parts(profile: &ProvisioningProfile) -> (String, String) {
+    let fallback = profile
+        .plist()
+        .get("ApplicationIdentifierPrefix")
+        .and_then(Value::as_array)
+        .and_then(|a| a.first())
+        .and_then(Value::as_string)
+        .unwrap_or(profile.team_id())
+        .to_string();
+    split_app_id(&string(profile.entitlements(), "application-identifier"), &fallback)
+}
+
+/// Identifiant d'app du profil sans son préfixe (« * », « com.x.* » ou « com.x.app »).
 fn profile_app_id(profile: &ProvisioningProfile) -> String {
-    let full = string(profile.entitlements(), "application-identifier");
-    let prefix = format!("{}.", profile.team_id());
-    full.strip_prefix(&prefix).map(str::to_string).unwrap_or(full)
+    profile_app_id_parts(profile).1
 }
 
 /// Vérifie le certificat et le profil, et décrit ce qu'ils permettent.
@@ -224,9 +246,11 @@ pub fn sign_app_dir(app: &Path, identity: &CustomIdentity, wanted_bundle_id: Opt
     }
 
     // Droits : ceux du profil, avec l'identifiant exact de chaque bundle.
+    // Le droit application-identifier reprend le préfixe du profil (pas forcément l'équipe).
+    let (app_prefix, _) = profile_app_id_parts(profile);
     let entitlements_for = |id: &str| {
         let mut e = profile.entitlements().clone();
-        e.insert("application-identifier".into(), format!("{team}.{id}").into());
+        e.insert("application-identifier".into(), format!("{app_prefix}.{id}").into());
         e
     };
     let main_entitlements = entitlements_for(&new_main);
@@ -281,6 +305,16 @@ mod tests {
         assert_eq!(target_bundle_id("com.soc.*", "com.a.b", None).unwrap(), "com.soc.com.a.b");
         assert_eq!(target_bundle_id("com.soc.*", "com.soc.x", None).unwrap(), "com.soc.x");
         assert_eq!(target_bundle_id("com.soc.app", "com.a.b", Some("com.a.b")).unwrap(), "com.soc.app");
+    }
+
+    #[test]
+    fn prefixe_different_de_l_equipe() {
+        // Profil d'entreprise : préfixe d'app 8WS935F83D, équipe Y8PWC7RPQM.
+        assert_eq!(split_app_id("8WS935F83D.com.severance.mobile.yuhsGW", "Y8PWC7RPQM"),
+                   ("8WS935F83D".to_string(), "com.severance.mobile.yuhsGW".to_string()));
+        assert_eq!(split_app_id("ABCDE12345.*", "ABCDE12345"), ("ABCDE12345".to_string(), "*".to_string()));
+        assert_eq!(split_app_id("*", "ABCDE12345"), ("ABCDE12345".to_string(), "*".to_string()));
+        assert_eq!(target_bundle_id("com.severance.mobile.yuhsGW", "local.gpslocal.app", None).unwrap(), "com.severance.mobile.yuhsGW");
     }
 
     /// Signature de bout en bout avec un vrai .p12 et un profil signé.

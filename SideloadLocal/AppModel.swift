@@ -1097,7 +1097,9 @@ final class AppModel: ObservableObject {
             append("→ Autorise Sideload Local dans Réglages › Confidentialité et sécurité › Réseau local.")
         } else if text.contains("Tunnel Remote Pairing") {
             append("→ Vérifie que LocalDevVPN est connecté (adresse 10.7.0.1) ; s'il l'est, coupe-le et rallume-le, puis réessaie.")
-        } else if text.contains("anisette") || text.contains("provision") {
+        } else if text.contains("0xe8008015") || text.contains("valid provisioning profile") {
+            append("→ iOS refuse le profil utilisé pour signer : l'iPhone n'est pas dans le profil, le profil ne couvre pas cet identifiant d'app, ou le certificat a été révoqué. Avec un certificat importé, vérifie-le dans Compte › Signé avec ; sinon re-signe avec ton identifiant Apple.")
+        } else if text.contains("anisette") || (text.contains("provision") && !text.contains("profile")) {
             append("→ Le serveur anisette est injoignable : un profil DNS, un bloqueur ou un contrôle parental le bloque peut-être. Essaie un autre serveur dans Réglages (ex. https://ani.sidestore.io) ou désactive le filtre.")
         } else if text.contains("503") || text.contains("502") || text.contains("504") || text.contains("Service Temporarily Unavailable") {
             append("→ Les serveurs d'Apple sont momentanément indisponibles (erreur 503). Sideload Local a déjà réessayé plusieurs fois : réessaie dans quelques minutes.")

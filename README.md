@@ -104,6 +104,12 @@ Structure :
 
 ## Nouveautés
 
+### 1.9.8
+
+- Connexion à l'iPhone refusée un instant (« Connection refused » sur 10.7.0.1:49152) : Sideload Local réessaie pendant environ 20 secondes au lieu de 3 ; dans les journaux, le port répond de nouveau 10 à 20 secondes plus tard.
+- Certificat importé : quand le préfixe d'identifiant d'app du profil diffère de l'équipe (anciens comptes), l'app recevait un mauvais identifiant et iOS refusait l'installation (`0xe8008015`). Corrigé.
+- Le conseil affiché pour `0xe8008015` parlait à tort du serveur anisette ; il explique maintenant le vrai problème (profil, appareil ou certificat).
+
 ### 1.9.7
 
 - Sideload Local ne se connecte plus à l'iPhone tout seul à l'ouverture : depuis la 1.8, il détectait les apps signées à chaque lancement, avec le même fichier d'appairage que GPS Local, ce qui pouvait couper la simulation de position. La détection reste disponible avec le bouton « Détecter » et en tirant la liste vers le bas.
