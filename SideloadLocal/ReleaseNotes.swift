@@ -11,12 +11,14 @@ struct ReleaseNote: Identifiable {
 
 enum ReleaseNotes {
     static let all: [ReleaseNote] = [
+        ReleaseNote(version: "1.9.7",
+                    new: [],
+                    fixes: ["Sideload Local ne se connecte plus à l'iPhone tout seul à l'ouverture (ça pouvait couper GPS Local).",
+                            "La recherche de ports, qui pouvait déranger LocalDevVPN, est retirée."]),
         ReleaseNote(version: "1.9.6",
                     new: [],
                     fixes: ["Installer et signer les apps remarche en données mobiles.",
-                            "La recherche de ports, qui pouvait déranger LocalDevVPN, est retirée.",
-                            "Sideload Local ne se connecte plus à l'iPhone tout seul à l'ouverture (ça pouvait couper GPS Local).",
-                            "Seule la mise à jour de Sideload Local lui-même demande le Wi‑Fi."]),
+                            "Seule la mise à jour de Sideload Local lui-même demande le Wi‑Fi, avec un message clair."]),
         ReleaseNote(version: "1.9.5",
                     new: [],
                     fixes: ["Sans Wi‑Fi : message clair tout de suite (LocalDevVPN ne marche qu'en Wi‑Fi), plus de longue recherche de port.",

@@ -242,7 +242,7 @@ final class AppModel: ObservableObject {
             if !notes.isEmpty { whatsNew = WhatsNew(from: previous, to: now, notes: notes) }
         }
         if UserDefaults.standard.string(forKey: "lastSeenVersion") != now {
-            // La recherche de ports des versions 1.9.3 à 1.9.5 a pu retenir un mauvais port.
+            // La recherche de ports des versions 1.9.3 à 1.9.6 a pu retenir un mauvais port.
             UserDefaults.standard.removeObject(forKey: "rpPort")
         }
         UserDefaults.standard.set(now, forKey: "lastSeenVersion")

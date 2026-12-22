@@ -104,12 +104,15 @@ Structure :
 
 ## Nouveautés
 
+### 1.9.7
+
+- Sideload Local ne se connecte plus à l'iPhone tout seul à l'ouverture : depuis la 1.8, il détectait les apps signées à chaque lancement, avec le même fichier d'appairage que GPS Local, ce qui pouvait couper la simulation de position. La détection reste disponible avec le bouton « Détecter » et en tirant la liste vers le bas.
+- La recherche de ports ajoutée en 1.9.3 est retirée : elle pouvait déranger LocalDevVPN (même problème que dans GPS Local 1.3.1 et 1.3.2). Un port qu'elle aurait retenu est oublié.
+
 ### 1.9.6
 
 - Installer, signer et re-signer les apps remarche en **données mobiles** (la 1.9.5 les bloquait à tort sans Wi‑Fi).
 - Seule la **mise à jour de Sideload Local lui-même** demande le Wi‑Fi, avec un message clair ; sa re-signature automatique attend le Wi‑Fi.
-- Sideload Local ne se connecte plus à l'iPhone tout seul à l'ouverture : depuis la 1.8, il détectait les apps signées à chaque lancement, avec le même fichier d'appairage que GPS Local, ce qui pouvait couper la simulation de position. La détection reste disponible avec le bouton « Détecter » et en tirant la liste vers le bas.
-- La recherche de ports ajoutée en 1.9.3 est retirée : elle pouvait déranger LocalDevVPN (même problème que dans GPS Local 1.3.1 et 1.3.2). Un port qu'elle aurait retenu est oublié.
 
 ### 1.9.5
 
