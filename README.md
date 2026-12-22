@@ -104,6 +104,12 @@ Structure :
 
 ## Nouveautés
 
+### 2.0.2
+
+- **9 sources de plus** : Provenance, Manic EMU, Geode (mods pour Geometry Dash), iSH, iTorrent, LiveContainer, StikDebug, Aidoku et Feather.
+- **Fiche d'une app** : développeur, version, iOS minimum (compatible ou non avec l'iPhone), jailbreak et taille.
+- **Correction** : dans le Store, toucher une app renvoyait en haut de la page au lieu d'ouvrir sa fiche.
+
 ### 2.0.1
 
 - **Store** : des sources officielles sont déjà là (AltStore, SideStore, SideStore Team Picks, UTM, DolphiniOS) ; le bouton **+** en ajoute d'autres. Une source supprimée ne revient pas.

@@ -96,6 +96,47 @@ enum StoreCategory {
     }
 }
 
+/// Toutes les pages du Store. Une seule façon de les ouvrir : mélanger des liens directs et
+/// des liens par valeur renvoyait au début dès qu'on touchait une app.
+enum StoreRoute: Hashable {
+    case downloads, sources, all
+    case category(String)
+    case catalog(String)
+    case app(StoreApp)
+}
+
+struct StoreRouteView: View {
+    let route: StoreRoute
+
+    var body: some View {
+        switch route {
+        case .downloads: DownloadsView()
+        case .sources: SourcesView()
+        case .all: StoreListView(category: nil)
+        case .category(let id): StoreListView(category: id)
+        case .catalog(let link): CatalogView(link: link)
+        case .app(let item): StoreAppView(item: item)
+        }
+    }
+}
+
+/// Toutes les apps, ou celles d'une catégorie.
+private struct StoreListView: View {
+    @ObservedObject private var store = StoreModel.shared
+    let category: String?
+
+    private var apps: [StoreApp] {
+        store.apps.filter { category == nil || $0.app.category == category }
+            .sorted { $0.app.name.localizedStandardCompare($1.app.name) == .orderedAscending }
+    }
+
+    var body: some View {
+        List(apps) { StoreRow(item: $0) }
+            .navigationTitle(category.map { StoreCategory.info($0).name } ?? String(localized: "Toutes les apps"))
+            .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
 // MARK: - Accueil du Store
 
 struct StoreView: View {
@@ -123,20 +164,20 @@ struct StoreView: View {
             }
             .navigationTitle("Store")
             .searchable(text: $query, prompt: "Apps, développeurs")
-            .navigationDestination(for: StoreApp.self) { StoreAppView(item: $0) }
+            .navigationDestination(for: StoreRoute.self) { StoreRouteView(route: $0) }
             .modifier(AddSourceSheet(isPresented: $adding))
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { adding = true } label: { Image(systemName: "plus") }.accessibilityLabel("Ajouter une source")
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    NavigationLink { DownloadsView() } label: {
+                    NavigationLink(value: StoreRoute.downloads) {
                         Image(systemName: downloads.active.isEmpty ? "arrow.down.circle" : "arrow.down.circle.fill")
                     }
                     .accessibilityLabel("Téléchargements")
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    NavigationLink { SourcesView() } label: { Image(systemName: "shippingbox") }.accessibilityLabel("Mes sources")
+                    NavigationLink(value: StoreRoute.sources) { Image(systemName: "shippingbox") }.accessibilityLabel("Mes sources")
                 }
             }
             .task(id: SourceStore.userSources) { await store.load() }
@@ -158,7 +199,7 @@ struct StoreView: View {
     @ViewBuilder private var home: some View {
         if !model.appsWithUpdates.isEmpty {
             Section {
-                NavigationLink { SourcesView() } label: {
+                NavigationLink(value: StoreRoute.sources) {
                     HStack {
                         Label("Mises à jour des apps", systemImage: "arrow.down.app")
                         Spacer()
@@ -201,18 +242,13 @@ struct StoreView: View {
         if categories.count > 1 {
             Section("Catégories") {
                 ForEach(categories, id: \.self) { id in
-                    NavigationLink {
-                        List(store.apps.filter { $0.app.category == id }) { StoreRow(item: $0) }.navigationTitle(StoreCategory.info(id).name)
-                    } label: { Label(StoreCategory.info(id).name, systemImage: StoreCategory.info(id).symbol) }
+                    NavigationLink(value: StoreRoute.category(id)) { Label(StoreCategory.info(id).name, systemImage: StoreCategory.info(id).symbol) }
                 }
             }
         }
         if !store.apps.isEmpty {
             Section {
-                NavigationLink {
-                    List(store.apps.sorted { $0.app.name.localizedStandardCompare($1.app.name) == .orderedAscending }) { StoreRow(item: $0) }
-                        .navigationTitle("Toutes les apps")
-                } label: {
+                NavigationLink(value: StoreRoute.all) {
                     HStack { Text("Toutes les apps"); Spacer(); Text("\(store.apps.count)").foregroundStyle(.secondary) }
                 }
             }
@@ -224,7 +260,7 @@ private struct FeaturedCard: View {
     let item: StoreApp
 
     var body: some View {
-        NavigationLink(value: item) {
+        NavigationLink(value: StoreRoute.app(item)) {
             VStack(alignment: .leading, spacing: 10) {
                 AsyncImage(url: item.app.screenshots.first ?? item.app.iconURL) { $0.resizable().scaledToFill() } placeholder: { Color(.tertiarySystemFill) }
                     .frame(width: 260, height: 146)
@@ -247,7 +283,7 @@ struct StoreRow: View {
     let item: StoreApp
 
     var body: some View {
-        NavigationLink(value: item) {
+        NavigationLink(value: StoreRoute.app(item)) {
             HStack(spacing: 12) {
                 RemoteIcon(url: item.app.iconURL, size: 48)
                 VStack(alignment: .leading, spacing: 2) {
@@ -353,6 +389,10 @@ struct StoreAppView: View {
                 }
 
                 VStack(spacing: 10) {
+                    if !app.developer.isEmpty { fact("Développeur", app.developer) }
+                    if let latest = app.versions.first { fact("Version", latest.version) }
+                    if let minimum = app.minimumOS, !minimum.isEmpty { fact("iOS minimum", compatibility(minimum)) }
+                    fact("Jailbreak", jailbreak)
                     fact("Source", item.sourceName)
                     if !app.category.isEmpty { fact("Catégorie", StoreCategory.info(app.category).name) }
                     if let size = app.versions.first?.size, size > 0 { fact("Taille", ByteCountFormatter.string(fromByteCount: size, countStyle: .file)) }
@@ -373,6 +413,19 @@ struct StoreAppView: View {
             .background(Color.black)
             .presentationDragIndicator(.visible)
         }
+    }
+
+    private func compatibility(_ minimum: String) -> String {
+        let tooOld = VersionCompare.compare(minimum, to: UIDevice.current.systemVersion) == .newer
+        return tooOld ? String(localized: "\(minimum) (trop récent pour ton iPhone)") : String(localized: "\(minimum) (compatible)")
+    }
+
+    /// Les sources ne donnent pas cette information : on se fie à la description de l'app.
+    private var jailbreak: String {
+        let text = [app.name, app.subtitle, app.about].joined(separator: " ").lowercased()
+        return text.contains("jailbr") || text.contains("trollstore")
+            ? String(localized: "Mentionné : lis la description")
+            : String(localized: "Pas nécessaire")
     }
 
     private func fact(_ title: LocalizedStringKey, _ value: String) -> some View {

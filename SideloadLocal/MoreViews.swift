@@ -539,7 +539,7 @@ struct SourcesView: View {
 
                 Section {
                     ForEach(SourceStore.userSources, id: \.self) { link in
-                        NavigationLink { CatalogView(link: link) } label: {
+                        NavigationLink(value: StoreRoute.catalog(link)) {
                             Label(SourceStore.name(link), systemImage: "shippingbox")
                         }
                     }

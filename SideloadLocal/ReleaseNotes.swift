@@ -11,6 +11,10 @@ struct ReleaseNote: Identifiable {
 
 enum ReleaseNotes {
     static let all: [ReleaseNote] = [
+        ReleaseNote(version: "2.0.2",
+                    new: ["9 sources de plus : Provenance, Manic EMU, Geode, iSH, iTorrent, LiveContainer, StikDebug, Aidoku et Feather.",
+                          "Fiche d'une app : développeur, version, iOS minimum, jailbreak et taille."],
+                    fixes: ["Store : toucher une app renvoyait en haut de la page au lieu d'ouvrir sa fiche."]),
         ReleaseNote(version: "2.0.1",
                     new: ["Sources officielles déjà installées (AltStore, SideStore, UTM, DolphiniOS), et un bouton + pour en ajouter."],
                     fixes: []),

@@ -186,6 +186,8 @@ enum SourceClient {
         var about = ""
         var category = ""
         var screenshots: [URL] = []
+        /// iOS minimum de la dernière version.
+        var minimumOS: String?
     }
 
     struct Catalog {
@@ -229,7 +231,8 @@ enum SourceClient {
                               developer: app["developerName"] as? String ?? "",
                               subtitle: app["subtitle"] as? String ?? (app["localizedDescription"] as? String ?? ""),
                               iconURL: (app["iconURL"] as? String).flatMap(URL.init(string:)), versions: versions,
-                              about: about, category: (app["category"] as? String ?? "").lowercased(), screenshots: screenshots(app))
+                              about: about, category: (app["category"] as? String ?? "").lowercased(), screenshots: screenshots(app),
+                              minimumOS: (app["versions"] as? [[String: Any]])?.first?["minOSVersion"] as? String ?? app["minOSVersion"] as? String)
         }
         return Catalog(name: name, apps: apps, featured: root["featuredApps"] as? [String] ?? [])
     }
@@ -260,6 +263,15 @@ enum SourceStore {
         Builtin(name: "SideStore Team Picks", about: String(localized: "Émulateurs, jeux et outils choisis par SideStore"), link: "https://community-apps.sidestore.io/sidecommunity.json"),
         Builtin(name: "UTM", about: String(localized: "Machines virtuelles (Windows, Linux…)"), link: "https://alt.getutm.app"),
         Builtin(name: "DolphiniOS", about: String(localized: "Émulateur GameCube et Wii (JIT conseillé)"), link: "https://altstore.oatmealdome.me"),
+        Builtin(name: "Provenance", about: String(localized: "Émulateur multi-consoles et iCube"), link: "https://provenance-emu.com/apps.json"),
+        Builtin(name: "Manic EMU", about: String(localized: "Émulateur multi-consoles"), link: "https://apps.manicemu.site/altstore"),
+        Builtin(name: "Geode", about: String(localized: "Mods pour Geometry Dash (il faut avoir le jeu)"), link: "https://ios-repo.geode-sdk.org/altsource/main.json"),
+        Builtin(name: "iSH", about: String(localized: "Terminal Linux"), link: "https://ish.app/altstore.json"),
+        Builtin(name: "iTorrent", about: String(localized: "Téléchargement de torrents"), link: "https://xitrix.github.io/iTorrent/AltStore.json"),
+        Builtin(name: "LiveContainer", about: String(localized: "Lance des apps sans les installer une par une"), link: "https://github.com/LiveContainer/LiveContainer/releases/download/1.0/apps.json"),
+        Builtin(name: "StikDebug", about: String(localized: "Active le JIT"), link: "https://stikdebug.xyz/index.json"),
+        Builtin(name: "Aidoku", about: String(localized: "Lecteur de mangas"), link: "https://raw.githubusercontent.com/Aidoku/Aidoku/altstore/apps.json"),
+        Builtin(name: "Feather", about: String(localized: "Signature d'apps avec un certificat"), link: "https://raw.githubusercontent.com/khcrysalis/Feather/main/app-repo.json"),
     ]
 
     /// Ajoute chaque source préinstallée une seule fois : supprimée, elle ne revient pas.
