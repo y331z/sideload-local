@@ -75,7 +75,7 @@ Les apps sont re-signées d'abord, Sideload Local en dernier (iOS ferme l'app pe
 | Message | Solution |
 |---|---|
 | `Vérification de l'appairage …` | L'iPhone ne fait plus confiance au fichier d'appairage (réinitialisation, mise à jour, autre ordinateur). Branche l'iPhone au Mac/PC, touche **Se fier**, refais `GPSLocal-iPhone.plist` avec `gpslocal-pair` et réimporte-le. |
-| `Pas de Wi‑Fi : LocalDevVPN ne marche qu'en Wi‑Fi` | Connecte l'iPhone à un réseau Wi‑Fi (les données mobiles ne suffisent pas), puis réessaie. |
+| `Pas de Wi‑Fi : la mise à jour de Sideload Local lui-même…` | La mise à jour de Sideload Local passe seulement en Wi‑Fi. Les autres apps s'installent aussi en données mobiles. |
 | `Tunnel Remote Pairing … délai dépassé` | LocalDevVPN n'est pas connecté, ou l'IP dans Réglages n'est pas `10.7.0.1`. |
 | `-22406` / mot de passe refusé | Vérifie le mot de passe. Depuis la version 1.1, l'e-mail est automatiquement mis en minuscules (une majuscule faisait refuser le mot de passe). |
 | `anisette` / `provision` | Le serveur anisette est bloqué (DNS chiffré, bloqueur, contrôle parental). Essaie un autre serveur dans Réglages, par exemple `https://ani.sidestore.io`. |
@@ -103,6 +103,11 @@ Structure :
 - `Vendor/isideload/` : [isideload](https://github.com/nab138/isideload) (MIT), avec une connexion anisette plus robuste.
 
 ## Nouveautés
+
+### 1.9.6
+
+- Installer, signer et re-signer les apps remarche en **données mobiles** (la 1.9.5 les bloquait à tort sans Wi‑Fi).
+- Seule la **mise à jour de Sideload Local lui-même** demande le Wi‑Fi, avec un message clair ; sa re-signature automatique attend le Wi‑Fi.
 
 ### 1.9.5
 

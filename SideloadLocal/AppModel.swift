@@ -641,6 +641,7 @@ final class AppModel: ObservableObject {
         if isBusy { append("Une installation est en cours : rajoute l'IPA de Sideload Local quand elle est finie.") }
         let cert = selfCertificate
         let ok = await run(UUID(), needsAccount: cert == nil) {
+            guard await WiFi.isConnected() else { throw EngineError(message: WiFi.selfMessage) }
             let dir = try await self.engine.prepareApp(app.ipaURL, bundleID: self.selfBaseID)
             UserDefaults.standard.set(current, forKey: "pendingSelfUpdate")
             self.append("Mise à jour de Sideload Local… (l'app va se fermer)")
@@ -837,7 +838,7 @@ final class AppModel: ObservableObject {
     /// ajoute à « Mes apps », avec l'expiration de leur profil. `manual` : bouton.
     func detectInstalledApps(manual: Bool) async {
         if !manual {
-            guard !detectedThisLaunch, hasPairing, !isBusy, await WiFi.isConnected() else { return }
+            guard !detectedThisLaunch, hasPairing, !isBusy else { return }
         }
         guard hasPairing else { deviceSummary = "Importe d'abord GPSLocal-iPhone.plist (Réglages)."; return }
         guard !isBusy else { deviceSummary = "Une autre opération est en cours."; return }
@@ -942,6 +943,7 @@ final class AppModel: ObservableObject {
     func refreshSelf() async -> Bool {
         let cert = selfCertificate
         return await run(UUID(), needsAccount: cert == nil) {
+            guard await WiFi.isConnected() else { throw EngineError(message: WiFi.selfMessage) }
             let copy = FileManager.default.temporaryDirectory.appendingPathComponent("self/SideloadLocal.app")
             try? FileManager.default.removeItem(at: copy.deletingLastPathComponent())
             try FileManager.default.createDirectory(at: copy.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -1066,8 +1068,6 @@ final class AppModel: ObservableObject {
     func withTunnel<T>(needed: Bool = true, _ work: (Data, UInt16) async throws -> T) async throws -> T {
         guard let pairing = PairingStore.load() else { throw EngineError(message: "Fichier d'appairage absent.") }
         saveSettings()
-        // LocalDevVPN ne marche qu'en Wi‑Fi : on le dit tout de suite au lieu de chercher.
-        if needed, !(await WiFi.isConnected()) { throw EngineError(message: WiFi.message) }
         let saved = UInt16(exactly: UserDefaults.standard.integer(forKey: "rpPort")) ?? 0
         let known = saved != 0 ? saved : PairingStore.defaultPort(pairing)
         do {
@@ -1231,13 +1231,11 @@ final class AppModel: ObservableObject {
             return false
         }
         let due = appsToRefresh
-        let selfDue = selfNeedsRefresh
-        // Sans Wi‑Fi, LocalDevVPN ne marche pas : on attend le Wi‑Fi, sans erreur ni notification.
-        if !due.isEmpty || selfDue, !(await WiFi.isConnected()) {
-            lastAutoSummary = "En attente du Wi‑Fi : la re-signature se fera dès que l'iPhone sera en Wi‑Fi."
-            if trigger != .open { append(lastAutoSummary) }
-            scheduleBackgroundRefresh()
-            return false
+        var selfDue = selfNeedsRefresh
+        // Sideload Local lui-même ne se re-signe qu'en Wi‑Fi : sans Wi‑Fi, il attend (les autres apps, non).
+        if selfDue, !(await WiFi.isConnected()) {
+            selfDue = false
+            if trigger != .open { append("Sideload Local se re-signera au prochain passage en Wi‑Fi.") }
         }
         guard !due.isEmpty || selfDue else {
             lastAutoSummary = "Rien à re-signer pour l'instant."
@@ -1458,7 +1456,9 @@ final class AppModel: ObservableObject {
             downloadedUpdate = nil
             updatePhase = .failed("Installation impossible : \(lastError)")
             logUpdate("Installation impossible : \(lastError)", error: true)
-            if lastError.contains("Tunnel") || lastError.contains("appairage") {
+            if lastError.contains("Wi‑Fi") {
+                logUpdate("Connecte l'iPhone à un Wi‑Fi, puis touche « Réessayer ».", error: true)
+            } else if lastError.contains("Tunnel") || lastError.contains("appairage") {
                 logUpdate("Vérifie que LocalDevVPN est connecté, puis réessaie.", error: true)
             }
         }

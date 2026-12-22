@@ -66,8 +66,7 @@ enum PortScanner {
     }
 }
 
-/// LocalDevVPN ne marche qu'en Wi‑Fi : sans Wi‑Fi, l'iPhone n'ouvre pas son service
-/// d'appairage, inutile d'essayer.
+/// État du Wi‑Fi : la mise à jour de Sideload Local lui-même en a besoin.
 enum WiFi {
     private final class Box: @unchecked Sendable {
         private let lock = NSLock()
@@ -98,5 +97,6 @@ enum WiFi {
         }
     }
 
-    static let message = "Pas de Wi‑Fi : LocalDevVPN ne marche qu'en Wi‑Fi. Connecte l'iPhone à un réseau Wi‑Fi, puis réessaie."
+    /// La mise à jour (et la re-signature) de Sideload Local lui-même ne passe qu'en Wi‑Fi.
+    static let selfMessage = "Pas de Wi‑Fi : la mise à jour de Sideload Local lui-même ne marche qu'en Wi‑Fi (les autres apps s'installent aussi en données mobiles). Connecte l'iPhone à un Wi‑Fi, puis réessaie."
 }
