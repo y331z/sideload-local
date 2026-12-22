@@ -103,6 +103,10 @@ Structure :
 
 ## Nouveautés
 
+### 1.9.4
+
+- Moins d'essais à refaire : si l'iPhone refuse la connexion un instant (LocalDevVPN qui vient de s'allumer), l'app réessaie seule 3 fois ; si Apple refuse la session développeur (-22411 « This action cannot be completed at this time »), elle se reconnecte et recommence toute seule.
+
 ### 1.9.3
 
 - Connexion à l'iPhone sans Wi‑Fi (données mobiles) : si le port de l'iPhone a changé, Sideload Local le retrouve à travers le tunnel LocalDevVPN et le garde.

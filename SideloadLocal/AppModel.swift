@@ -998,7 +998,17 @@ final class AppModel: ObservableObject {
         }
         do {
             if needsAccount { try await ensureLoggedIn() }
-            try await work()
+            do {
+                try await work()
+            } catch let refusal where needsAccount && Self.isSessionRefusal(refusal) {
+                // Apple refuse parfois la session une fois (-22411, jeton Xcode) : on se
+                // reconnecte et on recommence tout seul, une seule fois.
+                append("Apple a refusé la session : reconnexion et nouvel essai…")
+                loggedIn = false
+                try? await Task.sleep(for: .seconds(2))
+                try await ensureLoggedIn()
+                try await work()
+            }
             return true
         } catch {
             report(error)
@@ -1008,6 +1018,12 @@ final class AppModel: ObservableObject {
     }
 
     var lastError = ""
+
+    /// Refus passager d'Apple sur la session développeur (à réessayer après reconnexion).
+    static func isSessionRefusal(_ error: Error) -> Bool {
+        let text = error.localizedDescription
+        return text.contains("-22411") || text.contains("Failed to get xcode token") || text.contains("cannot be completed at this time")
+    }
 
     func ensureLoggedIn() async throws {
         if loggedIn { return }

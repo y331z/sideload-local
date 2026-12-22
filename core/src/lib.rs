@@ -89,10 +89,21 @@ pub struct Tunnel {
 pub async fn open_tunnel(addr: SocketAddr, remote_pairing: &[u8]) -> Result<Tunnel> {
     info!("Tunnel : connexion à {addr}");
     let mut pairing = RpPairingFile::from_bytes(remote_pairing).map_err(|e| err("Lecture de l'appairage", e))?;
-    let stream = tokio::time::timeout(Duration::from_secs(8), tokio::net::TcpStream::connect(addr))
-        .await
-        .map_err(|_| format!("Tunnel Remote Pairing ({addr}) : délai dépassé"))?
-        .map_err(|e| err(&format!("Tunnel Remote Pairing ({addr})"), e))?;
+    // « Connexion refusée » juste après l'allumage de LocalDevVPN ou le réveil de
+    // l'iPhone est souvent passagère : 3 essais, à 1,5 s d'écart.
+    let mut attempt = 0;
+    let stream = loop {
+        attempt += 1;
+        match tokio::time::timeout(Duration::from_secs(8), tokio::net::TcpStream::connect(addr)).await {
+            Err(_) => return Err(format!("Tunnel Remote Pairing ({addr}) : délai dépassé")),
+            Ok(Ok(stream)) => break stream,
+            Ok(Err(e)) if e.kind() == std::io::ErrorKind::ConnectionRefused && attempt < 3 => {
+                warn!("Tunnel : connexion refusée sur {addr}, nouvel essai dans 1,5 s ({attempt}/3)");
+                tokio::time::sleep(Duration::from_millis(1500)).await;
+            }
+            Ok(Err(e)) => return Err(err(&format!("Tunnel Remote Pairing ({addr})"), e)),
+        }
+    };
     info!("Tunnel : TCP connecté, vérification de l'appairage");
     let mut rpc = RemotePairingClient::new(RpPairingSocket::new(stream), PAIRING_HOST);
     // Délai : un port ouvert qui n'est pas Remote Pairing ne doit pas bloquer l'app.
