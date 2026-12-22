@@ -54,9 +54,10 @@ impl Tunnel {
         server.read_message(0).await.map_err(|e| err("Services développeur", e))?;
         progress("Ouverture de l'app…", 0.7);
         let mut control = ProcessControlClient::new(&mut server).await.map_err(|e| err("Services développeur", e))?;
-        let pid = control
-            .launch_app(bundle_id, None, None, true, true)
+        // iPhone verrouillé : iOS ne répond pas du tout, il faut une limite.
+        let pid = tokio::time::timeout(std::time::Duration::from_secs(20), control.launch_app(bundle_id, None, None, true, true))
             .await
+            .map_err(|_| err("Ouverture de l'app", "iOS ne répond pas : déverrouille l'iPhone, puis réessaie"))?
             .map_err(|e| err("Ouverture de l'app", format!("{e} (elle doit être signée avec ton identifiant Apple ou un certificat de développement)")))?;
         info!("JIT : {bundle_id} ouverte en pause (processus {pid})");
         if let Err(e) = attach(&mut debugger, pid).await {

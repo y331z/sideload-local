@@ -28,6 +28,13 @@ fn skipped(path: &str) -> bool {
     SKIP.iter().any(|s| path == *s || path.starts_with(&format!("{s}/")))
 }
 
+/// iOS bloque les fichiers protégés tant que l'iPhone est verrouillé.
+fn file_error(action: &str, path: &str, e: impl std::fmt::Display) -> String {
+    let text = e.to_string();
+    let hint = if text.contains("Permission denied") { " (garde l'iPhone déverrouillé pendant l'opération, puis réessaie)" } else { "" };
+    err(&format!("{action} de {path}"), format!("{text}{hint}"))
+}
+
 fn to_zip(e: zip::result::ZipError) -> String {
     err("Sauvegarde", e)
 }
@@ -73,7 +80,7 @@ impl Tunnel {
                     Ok(i) if i.st_ifmt == "S_IFDIR" => stack.push(path),
                     Ok(i) if i.st_ifmt == "S_IFREG" => files.push((path, i.size as u64)),
                     Ok(_) => {}
-                    Err(e) => return Err(err(&format!("Lecture de {path}"), e)),
+                    Err(e) => return Err(file_error("Lecture", &path, e)),
                 }
             }
         }
@@ -98,10 +105,10 @@ impl Tunnel {
             for (path, size) in &files {
                 zip.start_file(&path[1..], base.compression_method(zip::CompressionMethod::Deflated)).map_err(to_zip)?;
                 if *size > 0 {
-                    let mut file = afc.open(path.clone(), AfcFopenMode::RdOnly).await.map_err(|e| err(&format!("Lecture de {path}"), e))?;
+                    let mut file = afc.open(path.clone(), AfcFopenMode::RdOnly).await.map_err(|e| file_error("Lecture", &path, e))?;
                     let mut left = *size;
                     while left > 0 {
-                        let data = file.read_n(CHUNK.min(left as usize)).await.map_err(|e| err(&format!("Lecture de {path}"), e))?;
+                        let data = file.read_n(CHUNK.min(left as usize)).await.map_err(|e| file_error("Lecture", &path, e))?;
                         if data.is_empty() {
                             break; // fichier raccourci entre-temps par l'app
                         }
@@ -110,7 +117,7 @@ impl Tunnel {
                         done += data.len() as u64;
                         progress("Copie des données…", 0.05 + 0.95 * (done as f64 / total as f64).min(1.0));
                     }
-                    file.close().await.map_err(|e| err(&format!("Lecture de {path}"), e))?;
+                    file.close().await.map_err(|e| file_error("Lecture", &path, e))?;
                 }
             }
             zip.finish().map_err(to_zip)?.sync_all().map_err(|e| err("Sauvegarde", e))
@@ -156,18 +163,18 @@ impl Tunnel {
                 let _ = afc.mk_dir(parent).await;
             }
             let mut entry = zip.by_index(index).map_err(to_zip)?;
-            let mut file = afc.open(path.clone(), AfcFopenMode::WrOnly).await.map_err(|e| err(&format!("Écriture de {path}"), e))?;
+            let mut file = afc.open(path.clone(), AfcFopenMode::WrOnly).await.map_err(|e| file_error("Écriture", &path, e))?;
             let mut buffer = vec![0u8; CHUNK];
             loop {
                 let n = entry.read(&mut buffer).map_err(|e| err("Sauvegarde", e))?;
                 if n == 0 {
                     break;
                 }
-                file.write_entire(&buffer[..n]).await.map_err(|e| err(&format!("Écriture de {path}"), e))?;
+                file.write_entire(&buffer[..n]).await.map_err(|e| file_error("Écriture", &path, e))?;
                 done += n as u64;
                 progress("Copie des données…", 0.05 + 0.95 * (done as f64 / total as f64).min(1.0));
             }
-            file.close().await.map_err(|e| err(&format!("Écriture de {path}"), e))?;
+            file.close().await.map_err(|e| file_error("Écriture", &path, e))?;
             count += 1;
         }
         info!("Données de {bundle_id} restaurées : {count} fichier(s)");
