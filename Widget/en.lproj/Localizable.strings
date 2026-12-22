@@ -1,0 +1,8 @@
+"Jours restants" = "Days left";
+"Combien de temps il reste avant de devoir re-signer tes apps." = "How long until your apps need re-signing.";
+"À re-signer" = "Needs re-signing";
+"Ouvre Sideload Local" = "Open Sideload Local";
+"Aucune app installée" = "No apps installed";
+"Expirée" = "Expired";
+"%lld j" = "%lld d";
+"Expire dans %@" = "Expires in %@";

@@ -80,9 +80,15 @@ struct SideloadedApp: Codable, Identifiable, Hashable {
     var available: AvailableVersion?
     /// Identifiant Apple qui l'a signée (plusieurs comptes).
     var appleAccount: String?
+    /// Changements faits avant la signature (nom, icône, identifiant, iOS minimum, tweaks).
+    var custom: AppCustomization?
 
     var ipaURL: URL { LibraryStore.directory.appendingPathComponent(fileName) }
-    var iconURL: URL? { iconFile.map { LibraryStore.directory.appendingPathComponent($0) } }
+    /// Icône affichée : celle choisie par l'utilisateur, sinon celle de l'IPA.
+    var iconURL: URL? { custom?.iconURL ?? ipaIconURL }
+    var ipaIconURL: URL? { iconFile.map { LibraryStore.directory.appendingPathComponent($0) } }
+    /// Identifiant voulu (sans l'équipe) : celui choisi, sinon celui de l'IPA.
+    var wantedBundleID: String? { custom?.bundleID ?? sourceBundleID }
     /// Vrai si l'IPA est gardée dans l'app (sinon : app trouvée sur l'iPhone, IPA à ajouter).
     var hasIPA: Bool { !fileName.isEmpty && FileManager.default.fileExists(atPath: ipaURL.path) }
     var isInstalled: Bool { installedAt != nil || onDevice == true }

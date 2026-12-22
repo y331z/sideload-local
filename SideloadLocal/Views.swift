@@ -8,6 +8,7 @@ extension UTType {
 
 @main
 struct SideloadLocalApp: App {
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @StateObject private var model = AppModel.shared
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage("theme") private var theme = "system"
@@ -22,7 +23,7 @@ struct SideloadLocalApp: App {
         WindowGroup {
             TabView(selection: $model.tab) {
                 AppsView().tabItem { Label("Apps", systemImage: "square.stack.3d.up") }.tag(0)
-                SourcesView().tabItem { Label("Sources", systemImage: "shippingbox") }.tag(3)
+                StoreView().tabItem { Label("Store", systemImage: "bag") }.tag(3)
                     .badge(model.appsWithUpdates.count)
                 AccountView().tabItem { Label("Compte", systemImage: "person.crop.circle") }.tag(1)
                 SettingsView().tabItem { Label("Réglages", systemImage: "gearshape") }.tag(2)
@@ -33,6 +34,7 @@ struct SideloadLocalApp: App {
             .transaction { if reduceAnimations { $0.animation = nil } }
             .sheet(item: $model.whatsNew) { info in WhatsNewView(info: info) }
             .modifier(WiFiRequiredAlert(model: model))
+            .modifier(ToolMessageAlert(model: model))
             .sheet(item: $model.linkFlow) { flow in LinkFlowView(flow: flow).environmentObject(model) }
             .sheet(item: $model.limitPrompt) { prompt in LimitPromptView(prompt: prompt).environmentObject(model) }
             .alert("Sideload Local", isPresented: Binding(get: { model.linkMessage != nil && model.prompt == nil },
@@ -79,6 +81,19 @@ struct SideloadLocalApp: App {
                 }
             }
             .task { if model.autoRefresh { model.requestNotifications() } }
+        }
+    }
+}
+
+/// Résultat d'une action (JIT, données, « Tout re-signer »…).
+struct ToolMessageAlert: ViewModifier {
+    @ObservedObject var model: AppModel
+
+    func body(content: Content) -> some View {
+        content.background {
+            Color.clear.alert("Sideload Local", isPresented: Binding(get: { model.toolMessage != nil }, set: { if !$0 { model.toolMessage = nil } })) {
+                Button("OK") { model.toolMessage = nil }
+            } message: { Text(model.toolMessage ?? "") }
         }
     }
 }
@@ -140,6 +155,7 @@ struct AppsView: View {
                 }
                 UpdateBanner()
                 WiFiBanner()
+                BatchBanner()
                 if !model.appsWithUpdates.isEmpty {
                     Section {
                         ForEach(model.appsWithUpdates) { app in
@@ -149,6 +165,7 @@ struct AppsView: View {
                                     .listRowBackground(Color.clear)
                             }
                         }
+                        UpdateAllButton()
                     }
                 }
                 Section {
@@ -161,6 +178,10 @@ struct AppsView: View {
                     }
                         .onDelete { indexes in indexes.map { model.apps[$0] }.forEach(model.remove) }
                         .deleteDisabled(model.isBusy)
+                    if !model.resignableApps.isEmpty {
+                        Button { Task { await model.resignAll() } } label: { Label("Tout re-signer", systemImage: "arrow.triangle.2.circlepath") }
+                            .disabled(model.isBusy || model.batch != nil)
+                    }
                 } header: {
                     Text("Mes apps")
                 } footer: { InfoNote {
@@ -799,6 +820,9 @@ struct SettingsView: View {
                             Text(URL(string: model.anisetteURL)?.host ?? model.anisetteURL)
                         } label: { Label("Serveur anisette", systemImage: "server.rack") }
                     }
+                }
+                Section {
+                    NavigationLink { LibraryBackupView() } label: { Label("Sauvegarde", systemImage: "externaldrive") }
                 }
                 Section {
                     LabeledContent("Sideload Local", value: "Fichiers › Sur mon iPhone")

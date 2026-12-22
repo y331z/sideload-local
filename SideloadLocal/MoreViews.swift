@@ -299,6 +299,7 @@ struct AppDetailView: View {
                     Button(app.hasIPA ? "Remplacer l'IPA…" : "Ajouter l'IPA…") { attaching = true }
                 }
                 .disabled(model.isBusy)
+                toolsSection(app)
                 if model.busyApp == app.id {
                     Section { ProgressView(value: model.progress) { Text(model.step).font(.caption) } }
                 }
@@ -329,6 +330,22 @@ struct AppDetailView: View {
         } else {
             Text("App introuvable.").foregroundStyle(.secondary)
         }
+    }
+
+    @ViewBuilder private func toolsSection(_ app: SideloadedApp) -> some View {
+        Section {
+            if app.hasIPA {
+                NavigationLink { CustomizeView(app: app) } label: { Label("Modifier l'app", systemImage: "slider.horizontal.3") }
+                Button { model.makeCopy(of: app) } label: { Label("Dupliquer", systemImage: "plus.square.on.square") }
+            }
+            if app.isInstalled, app.bundleID != nil {
+                NavigationLink { DataBackupsView(appID: app.id) } label: { Label("Données de l'app", systemImage: "externaldrive") }
+                Button { Task { await model.openWithJIT(app) } } label: { Label("Ouvrir avec JIT", systemImage: "bolt") }
+            }
+        } header: { Text("Outils") } footer: { InfoNote {
+            Text("Modifier : nom, icône, identifiant, iOS minimum, tweaks. Dupliquer : une deuxième copie avec d'autres données. JIT : accélère les émulateurs ; à refaire à chaque ouverture, et sur iOS 26 et plus il ne marche pas avec toutes les apps ni tous les iPhone. Le mode développeur doit être activé.")
+        } }
+        .disabled(model.isBusy)
     }
 
     private func confirmMessage(_ v: AvailableVersion, _ app: SideloadedApp) -> String {
@@ -465,8 +482,7 @@ struct SourcesView: View {
     @State private var newSource = ""
 
     var body: some View {
-        NavigationStack {
-            List {
+        List {
                 Section {
                     if model.appsWithUpdates.isEmpty {
                         Text(model.checkingAppUpdates ? "Recherche des nouvelles versions…" : (model.appUpdatesSummary.isEmpty ? "Aucune mise à jour pour l'instant." : model.appUpdatesSummary))
@@ -477,6 +493,7 @@ struct SourcesView: View {
                             UpdateCard(app: app, update: update).listRowInsets(EdgeInsets(top: 6, leading: 12, bottom: 6, trailing: 12))
                         }
                     }
+                    UpdateAllButton()
                     Button {
                         Task { await model.checkAppUpdates(manual: true) }
                     } label: {
@@ -542,7 +559,6 @@ struct SourcesView: View {
             }
             .navigationTitle("Sources")
             .refreshable { await model.checkAppUpdates(manual: true) }
-        }
     }
 }
 
@@ -557,31 +573,8 @@ struct CatalogView: View {
         List {
             if let error { Text(error).foregroundStyle(.red) }
             if catalog == nil && error == nil { HStack { ProgressView(); Text("Lecture de la source…").foregroundStyle(.secondary) } }
-            ForEach(catalog?.apps ?? []) { app in
-                HStack(spacing: 12) {
-                    AsyncImage(url: app.iconURL) { image in image.resizable() } placeholder: { Color(.secondarySystemFill) }
-                        .frame(width: 44, height: 44)
-                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(app.name).font(.subheadline.bold())
-                        Text([app.versions.first?.version, app.developer.isEmpty ? nil : app.developer].compactMap { $0 }.joined(separator: " · "))
-                            .font(.caption).foregroundStyle(.secondary)
-                        if !app.subtitle.isEmpty { Text(app.subtitle).font(.caption2).foregroundStyle(.secondary).lineLimit(2) }
-                    }
-                    Spacer()
-                    Button(model.apps.contains { $0.sourceBundleID == app.bundleID && $0.hasIPA } ? "Mettre à jour" : "Obtenir") {
-                        if let existing = model.apps.first(where: { $0.sourceBundleID == app.bundleID && $0.hasIPA }), let v = app.versions.first {
-                            let source = UpdateSource(kind: .altstore, location: link)
-                            if existing.source != source { model.setSource(source, for: existing) }
-                            Task { await model.installVersion(v, for: existing, explicit: false) }
-                        } else {
-                            model.startCatalogApp(app, sourceURL: link)
-                        }
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.small)
-                    .disabled(model.isBusy || app.versions.isEmpty)
-                }
+            ForEach((catalog?.apps ?? []).filter { !$0.versions.isEmpty }) { app in
+                StoreRow(item: StoreApp(app: app, link: link, sourceName: catalog?.name ?? "", featured: false))
             }
         }
         .navigationTitle(catalog?.name ?? "Source")

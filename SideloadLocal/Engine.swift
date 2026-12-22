@@ -106,6 +106,11 @@ func readIPADetails(_ ipa: URL, iconURL: URL?) -> IPADetails? {
                       fingerprint: f[4].split(separator: ",").map(String.init))
 }
 
+/// Archive `directory` dans `archive`, ou l'extrait (`extract`). À appeler hors du fil principal.
+func archive(_ directory: URL, _ archive: URL, extract: Bool) throws {
+    if let error = take(sl_archive(directory.path, archive.path, extract)) { throw EngineError(message: error) }
+}
+
 /// Enveloppe du cœur Rust (libsideload_core) : une file série, un moteur.
 final class Engine: @unchecked Sendable {
     private let queue = DispatchQueue(label: "local.sideloadlocal.engine")
@@ -197,6 +202,34 @@ final class Engine: @unchecked Sendable {
     func prepareApp(_ ipa: URL, bundleID: String) async throws -> URL {
         let path = try await text { sl_prepare_app(self.handle, ipa.path, bundleID, $0) }
         return URL(fileURLWithPath: path, isDirectory: true)
+    }
+
+    /// Copie de l'IPA avec les changements demandés (lignes « clé\tvaleur »), à installer.
+    func customizeApp(_ ipa: URL, options: String) async throws -> URL {
+        let path = try await text { sl_customize_app(self.handle, ipa.path, options, $0) }
+        return URL(fileURLWithPath: path, isDirectory: true)
+    }
+
+    /// Sauvegarde (ou restaure) les données d'une app dans l'archive `file`.
+    func appData(bundleID: String, file: URL, restore: Bool, pairing: Data, ip: String, port: UInt16, prompts: EnginePrompts) async throws {
+        try await simple {
+            let ctx = Unmanaged.passUnretained(prompts).toOpaque()
+            defer { withExtendedLifetime(prompts) {} }
+            return withBytes(pairing) { pair, pairLen in
+                sl_app_data(self.handle, pair, pairLen, ip, port, bundleID, file.path, restore, progressThunk, ctx)
+            }
+        }
+    }
+
+    /// Ouvre une app avec JIT activé.
+    func enableJIT(bundleID: String, imageDirectory: URL, pairing: Data, ip: String, port: UInt16, prompts: EnginePrompts) async throws {
+        try await simple {
+            let ctx = Unmanaged.passUnretained(prompts).toOpaque()
+            defer { withExtendedLifetime(prompts) {} }
+            return withBytes(pairing) { pair, pairLen in
+                sl_enable_jit(self.handle, pair, pairLen, ip, port, bundleID, imageDirectory.path, progressThunk, ctx)
+            }
+        }
     }
 
     /// Désinstalle une app de l'iPhone.

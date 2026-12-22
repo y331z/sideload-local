@@ -9,7 +9,7 @@ use std::{
     path::PathBuf,
 };
 
-use crate::{AppIdChoice, Destination, DevelopmentCertificate, DevicePairing, Engine, InstalledApp, Tunnel, TwoFactorCallbackParams, TwoFactorCallbackResponse, custom::CustomIdentity, open_tunnel};
+use crate::{AppIdChoice, Destination, DevelopmentCertificate, DevicePairing, Engine, InstalledApp, Tunnel, TwoFactorCallbackParams, TwoFactorCallbackResponse, custom::CustomIdentity, customize::Customization, open_tunnel};
 
 pub struct SlEngine {
     runtime: tokio::runtime::Runtime,
@@ -556,6 +556,127 @@ pub unsafe extern "C" fn sl_prepare_app(engine: *mut SlEngine, ipa_path: *const 
             lines_out(dir.to_string_lossy().into_owned(), out_path);
             std::ptr::null_mut()
         }
+        Err(e) => to_c(e),
+    }
+}
+
+/// Rappel de progression : le contexte vient de l'app, qui le garde vivant pendant l'appel.
+fn reporter(progress: ProgressFn, ctx: *mut c_void) -> impl Fn(&str, f64) + Send + Sync {
+    let ctx = Ctx(ctx as usize);
+    move |step: &str, fraction: f64| {
+        if let Ok(step) = CString::new(step) {
+            progress(ctx.ptr(), step.as_ptr(), fraction);
+        }
+    }
+}
+
+/// Extrait l'IPA et applique les changements de `options`, une ligne « clé\tvaleur » par
+/// changement : id, nom, icones (dossier), ios, tweak (répétable). `out_path` : dossier .app
+/// à passer à sl_install (à libérer). Retourne NULL ou l'erreur.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sl_customize_app(engine: *mut SlEngine, ipa_path: *const c_char, options: *const c_char, out_path: *mut *mut c_char) -> *mut c_char {
+    let Some(sl) = (unsafe { engine.as_mut() }) else { return to_c("moteur absent") };
+    let (Some(ipa), Some(options)) = (unsafe { from_c(ipa_path) }, unsafe { from_c(options) }) else { return to_c("argument invalide") };
+    let result = Customization::parse(&options).and_then(|o| sl.engine.customize(std::path::Path::new(&ipa), &o));
+    match result {
+        Ok(dir) => {
+            lines_out(dir.to_string_lossy().into_owned(), out_path);
+            std::ptr::null_mut()
+        }
+        Err(e) => to_c(e),
+    }
+}
+
+/// Copie les données (Documents, Library) de l'app `bundle_id` dans l'archive `path`,
+/// ou les remplace par celles de l'archive si `restore`. Retourne NULL ou l'erreur.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sl_app_data(
+    engine: *mut SlEngine,
+    pairing: *const u8,
+    pairing_len: usize,
+    ip: *const c_char,
+    port: u16,
+    bundle_id: *const c_char,
+    path: *const c_char,
+    restore: bool,
+    progress: ProgressFn,
+    ctx: *mut c_void,
+) -> *mut c_char {
+    let Some(sl) = (unsafe { engine.as_mut() }) else { return to_c("moteur absent") };
+    let pairing = match unsafe { read_pairing(pairing, pairing_len) } {
+        Ok(p) => p,
+        Err(e) => return to_c(e),
+    };
+    let host = unsafe { from_c(ip) }.unwrap_or_default();
+    let (Some(id), Some(path)) = (unsafe { from_c(bundle_id) }, unsafe { from_c(path) }) else { return to_c("argument invalide") };
+    let report = reporter(progress, ctx);
+    let result = sl.runtime.block_on(async {
+        let mut tunnel = connect(&host, port, &pairing).await?;
+        let path = std::path::Path::new(&path);
+        if restore { tunnel.restore_data(&id, path, &report).await } else { tunnel.backup_data(&id, path, &report).await }
+    });
+    match result {
+        Ok(_) => std::ptr::null_mut(),
+        Err(e) => to_c(e),
+    }
+}
+
+/// Ouvre l'app `bundle_id` avec JIT activé. `image_dir` : dossier de l'image développeur
+/// (montée seulement si elle ne l'est pas). Retourne NULL ou l'erreur ; l'erreur
+/// « IMAGE » veut dire : télécharge l'image développeur dans `image_dir` et recommence.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sl_enable_jit(
+    engine: *mut SlEngine,
+    pairing: *const u8,
+    pairing_len: usize,
+    ip: *const c_char,
+    port: u16,
+    bundle_id: *const c_char,
+    image_dir: *const c_char,
+    progress: ProgressFn,
+    ctx: *mut c_void,
+) -> *mut c_char {
+    let Some(sl) = (unsafe { engine.as_mut() }) else { return to_c("moteur absent") };
+    let pairing = match unsafe { read_pairing(pairing, pairing_len) } {
+        Ok(p) => p,
+        Err(e) => return to_c(e),
+    };
+    let host = unsafe { from_c(ip) }.unwrap_or_default();
+    let (Some(id), Some(dir)) = (unsafe { from_c(bundle_id) }, unsafe { from_c(image_dir) }) else { return to_c("argument invalide") };
+    let report = reporter(progress, ctx);
+    let result: Result<(), String> = sl.runtime.block_on(async {
+        let mut tunnel = connect(&host, port, &pairing).await?;
+        if !tunnel.has_developer_services() {
+            let dir = std::path::Path::new(&dir);
+            if !["Image.dmg", "Image.dmg.trustcache", "BuildManifest.plist"].iter().all(|n| dir.join(n).is_file()) {
+                return Err("IMAGE".into());
+            }
+            let ecid = pairing.ecid.ok_or("Le fichier d'appairage ne contient pas l'ECID de l'iPhone : recrée-le.")?;
+            report("Montage de l'image développeur…", 0.2);
+            tunnel.mount_developer_image(dir, ecid).await?;
+            // Les nouveaux services n'apparaissent que dans un nouveau tunnel.
+            drop(tunnel);
+            tunnel = connect(&host, port, &pairing).await?;
+            if !tunnel.has_developer_services() {
+                return Err("L'image développeur est montée, mais iOS ne montre pas encore ses services : réessaie dans quelques secondes.".into());
+            }
+        }
+        tunnel.enable_jit(&id, &report).await
+    });
+    match result {
+        Ok(()) => std::ptr::null_mut(),
+        Err(e) => to_c(e),
+    }
+}
+
+/// Archive le dossier `dir` dans `dest` (`unzip` faux), ou extrait l'archive `dest` dans `dir`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sl_archive(dir: *const c_char, archive: *const c_char, unzip: bool) -> *mut c_char {
+    let (Some(dir), Some(archive)) = (unsafe { from_c(dir) }, unsafe { from_c(archive) }) else { return to_c("argument invalide") };
+    let (dir, archive) = (std::path::Path::new(&dir), std::path::Path::new(&archive));
+    let result = if unzip { crate::appdata::unzip(archive, dir) } else { crate::appdata::zip_dir(dir, archive) };
+    match result {
+        Ok(()) => std::ptr::null_mut(),
         Err(e) => to_c(e),
     }
 }

@@ -11,6 +11,16 @@ struct ReleaseNote: Identifiable {
 
 enum ReleaseNotes {
     static let all: [ReleaseNote] = [
+        ReleaseNote(version: "2.0.0",
+                    new: ["Un vrai Store : à la une, nouveautés, catégories, captures d'écran et recherche dans toutes tes sources.",
+                          "Téléchargements avec file d'attente, pause et reprise, même app fermée.",
+                          "« Tout mettre à jour » et « Tout re-signer », avec l'avancée globale.",
+                          "Modifier une app avant de la signer : nom, icône, identifiant, iOS minimum, tweaks (.dylib, .deb).",
+                          "Dupliquer une app.",
+                          "Sauvegarder et restaurer Sideload Local, et les données de tes apps.",
+                          "Ouvrir une app avec JIT (émulateurs).",
+                          "Widget des jours restants, et avancée dans la Dynamic Island."],
+                    fixes: []),
         ReleaseNote(version: "1.9.11",
                     new: ["Créer le fichier d'appairage directement sur l'iPhone, sans ordinateur (iOS 27 ou plus) : Réglages › Créer le fichier sur cet iPhone."],
                     fixes: []),

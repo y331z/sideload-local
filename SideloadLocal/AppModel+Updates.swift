@@ -214,15 +214,6 @@ extension AppModel {
         }
     }
 
-    /// « Obtenir » dans une source AltStore : même aperçu, sans installer.
-    func startCatalogApp(_ catalogApp: SourceClient.CatalogApp, sourceURL: String) {
-        guard let version = catalogApp.versions.first else { linkMessage = String(localized: "Aucune version téléchargeable."); return }
-        runLinkFlow(title: String(localized: "Téléchargement de \(catalogApp.name)…")) { model in
-            try await model.downloadPreview(version, developer: catalogApp.developer, remoteIcon: catalogApp.iconURL,
-                                            source: UpdateSource(kind: .altstore, location: sourceURL))
-        }
-    }
-
     private func runLinkFlow(title: String, _ work: @escaping (AppModel) async throws -> LinkFlow) {
         guard !isBusy, linkTask == nil else { linkMessage = String(localized: "Une autre opération est en cours."); return }
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
@@ -352,7 +343,7 @@ extension AppModel {
                     return
                 }
                 // App trouvée sur l'iPhone sans son IPA : on la complète.
-                if let i = apps.firstIndex(where: { !$0.hasIPA && $0.sourceBundleID == app.sourceBundleID }) {
+                if let i = apps.firstIndex(where: { !$0.hasIPA && $0.sourceBundleID == app.sourceBundleID && $0.custom?.isCopy != true }) {
                     attach(app, to: i)
                     apps[i].source = p.source
                     apps[i].sourceVersion = p.sourceVersion
@@ -433,7 +424,7 @@ extension AppModel {
             if let proposal, let i = apps.firstIndex(where: { $0.id == app.id }) {
                 apps[i].suggestedSource = proposal
                 suggested += 1
-                append("Source possible pour « \(app.name) » : \(proposal.label) (à confirmer dans l'onglet Sources).")
+                append("Source possible pour « \(app.name) » : \(proposal.label) (à confirmer dans l'onglet Store).")
             }
         }
         if suggested > 0 { LibraryStore.save(apps) }

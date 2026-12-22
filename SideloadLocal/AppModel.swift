@@ -167,15 +167,23 @@ final class AppModel: ObservableObject {
     @Published var certificates: [CertificateItem] = []
     @Published private(set) var accountError: String?
     @Published private(set) var accountLoading = false
-    @Published var apps: [SideloadedApp] = LibraryStore.load()
+    @Published var apps: [SideloadedApp] = LibraryStore.load() { didSet { publishWidget() } }
     @Published var deviceIP: String = UserDefaults.standard.string(forKey: "ip") ?? "10.7.0.1"
     @Published var anisetteURL: String = UserDefaults.standard.string(forKey: "anisette") ?? "https://ani.iloader.app"
     @Published private(set) var hasPairing = PairingStore.load() != nil
     @Published var appleID: String? = Credentials.email
     @Published var loggedIn = false
-    @Published var busyApp: UUID?
-    @Published var step = ""
-    @Published var progress = 0.0
+    @Published var busyApp: UUID? { didSet { if busyApp != oldValue { activityChanged() } } }
+    @Published var step = "" { didSet { if step != oldValue { activityChanged() } } }
+    @Published var progress = 0.0 { didSet { if abs(progress - reportedProgress) >= 0.05 { activityChanged() } } }
+    var reportedProgress = 0.0
+    var lastWidgetItems: [WidgetSnapshot.Item] = []
+    /// Opération sur plusieurs apps (« Tout mettre à jour », « Tout re-signer »).
+    @Published var batch: BatchProgress?
+    /// Sauvegardes des données d'apps (par identifiant installé).
+    @Published var dataBackups: [DataBackup] = DataBackupStore.load()
+    /// Message après une action de l'écran d'une app (JIT, données…).
+    @Published var toolMessage: String?
     @Published var prompt: Prompt?
     @Published var tab = 0
     @Published private(set) var loginError: String?
@@ -236,6 +244,8 @@ final class AppModel: ObservableObject {
         let info = Bundle.main.infoDictionary
         append("Sideload Local \(info?["CFBundleShortVersionString"] ?? "?") (\(info?["CFBundleIdentifier"] ?? "?")), iOS \(UIDevice.current.systemVersion)")
         loadMissingIcons()
+        publishWidget()
+        LiveProgress.endOrphans()
         let now = info?["CFBundleShortVersionString"] as? String ?? "?"
         let pending = UserDefaults.standard.string(forKey: "pendingSelfUpdate")
         if let pending {
@@ -437,7 +447,7 @@ final class AppModel: ObservableObject {
         var entry = apps[index]
         if entry.hasIPA { try? FileManager.default.removeItem(at: entry.ipaURL) }
         if let icon = app.iconFile {
-            if let old = entry.iconURL { try? FileManager.default.removeItem(at: old) }
+            if let old = entry.ipaIconURL { try? FileManager.default.removeItem(at: old) }
             entry.iconFile = icon
         }
         entry.fileName = app.fileName
@@ -449,6 +459,7 @@ final class AppModel: ObservableObject {
 
     /// Même app : même identifiant d'origine, ou même identifiant installé (sans le suffixe d'équipe).
     func isSameApp(_ a: SideloadedApp, _ b: SideloadedApp) -> Bool {
+        if a.custom?.isCopy == true || b.custom?.isCopy == true { return false }
         if let x = a.sourceBundleID, let y = b.sourceBundleID, !x.isEmpty { return x == y }
         if let x = a.bundleID.map(Self.baseBundleID), let y = b.sourceBundleID { return x == y }
         return false
@@ -468,7 +479,7 @@ final class AppModel: ObservableObject {
             // On garde l'entrée (identifiant, date d'installation) et on change l'IPA.
             var updated = apps[index]
             try? FileManager.default.removeItem(at: updated.ipaURL)
-            if let icon = updated.iconURL { try? FileManager.default.removeItem(at: icon) }
+            if let icon = updated.ipaIconURL { try? FileManager.default.removeItem(at: icon) }
             updated.fileName = dup.new.fileName
             updated.iconFile = dup.new.iconFile
             updated.sourceBundleID = dup.new.sourceBundleID
@@ -493,13 +504,15 @@ final class AppModel: ObservableObject {
 
     func discard(_ app: SideloadedApp) {
         try? FileManager.default.removeItem(at: app.ipaURL)
-        if let icon = app.iconURL { try? FileManager.default.removeItem(at: icon) }
+        if let icon = app.ipaIconURL { try? FileManager.default.removeItem(at: icon) }
     }
 
     func remove(_ app: SideloadedApp) {
         guard busyApp != app.id else { return }
         if app.hasIPA { try? FileManager.default.removeItem(at: app.ipaURL) }
-        if let icon = app.iconURL { try? FileManager.default.removeItem(at: icon) }
+        if let icon = app.ipaIconURL { try? FileManager.default.removeItem(at: icon) }
+        if let previous = app.previousURL { try? FileManager.default.removeItem(at: previous) }
+        app.custom?.removeFiles()
         apps.removeAll { $0.id == app.id }
         LibraryStore.save(apps)
     }
@@ -680,7 +693,7 @@ final class AppModel: ObservableObject {
         // On n'arrive ici que si iOS n'a pas fermé l'app (échec ou installation différée).
         if !ok { UserDefaults.standard.removeObject(forKey: "pendingSelfUpdate") }
         try? FileManager.default.removeItem(at: app.ipaURL)
-        if let icon = app.iconURL { try? FileManager.default.removeItem(at: icon) }
+        if let icon = app.ipaIconURL { try? FileManager.default.removeItem(at: icon) }
         apps.removeAll { $0.id == app.id }
         LibraryStore.save(apps)
         return ok
@@ -796,13 +809,17 @@ final class AppModel: ObservableObject {
             var expires: Date?
             if let cert {
                 // Certificat importé : on garde l'identifiant de l'app déjà installée si le profil le permet.
-                let result = try await self.signCustom(app.ipaURL, cert: cert, keep: app.bundleID)
+                let source = app.custom?.isEmpty == false ? try await self.customized(app) : app.ipaURL
+                let result = try await self.signCustom(source, cert: cert, keep: app.bundleID)
                 bundleID = result.0
                 name = result.1
                 expires = parseISODate(result.2) ?? cert.expires
             } else {
                 let reuse = app.bundleID.map(Self.baseBundleID)
                 var source = app.ipaURL
+                if app.custom?.isEmpty == false {
+                    source = try await self.customized(app)
+                } else
                 // Installée sous un identifiant emprunté à une autre app : on le garde, pour
                 // remplacer la même app (données gardées) sans consommer de nouvel identifiant.
                 if let reuse, let original = app.sourceBundleID, !original.isEmpty, reuse != original {
@@ -831,7 +848,7 @@ final class AppModel: ObservableObject {
     /// sans l'installer.
     func exportSigned(_ app: SideloadedApp) async {
         guard app.hasIPA else { append("« \(app.name) » n'a pas d'IPA à signer."); return }
-        await exportSigned(source: app.ipaURL, name: app.name, cert: certificate(for: app), keep: app.bundleID, id: app.id)
+        await exportSigned(source: app.ipaURL, name: app.name, cert: certificate(for: app), keep: app.bundleID, id: app.id, custom: app)
     }
 
     /// IPA trouvée en cours de signature (« Signer »).
@@ -931,7 +948,7 @@ final class AppModel: ObservableObject {
         for item in found where Self.baseBundleID(item.bundleID) != selfBaseID && item.bundleID != Bundle.main.bundleIdentifier {
             let base = Self.baseBundleID(item.bundleID)
             if let i = apps.firstIndex(where: { $0.bundleID == item.bundleID })
-                ?? apps.firstIndex(where: { $0.bundleID == nil && $0.sourceBundleID == base }) {
+                ?? apps.firstIndex(where: { $0.bundleID == nil && $0.wantedBundleID == base }) {
                 // Déjà dans la liste : date d'expiration réelle, lue dans son profil.
                 apps[i].bundleID = item.bundleID
                 apps[i].onDevice = true
@@ -957,7 +974,7 @@ final class AppModel: ObservableObject {
         // Désinstallées depuis : plus « sur l'iPhone ». Sans IPA, elles n'ont plus rien à faire ici.
         for i in apps.indices.reversed() where apps[i].onDevice == true && !(apps[i].bundleID.map(onPhone.contains) ?? false) {
             if !apps[i].hasIPA {
-                if let icon = apps[i].iconURL { try? FileManager.default.removeItem(at: icon) }
+                if let icon = apps[i].ipaIconURL { try? FileManager.default.removeItem(at: icon) }
                 append("« \(apps[i].name) » n'est plus sur l'iPhone : retirée de la liste.")
                 apps.remove(at: i)
             } else {
@@ -977,12 +994,14 @@ final class AppModel: ObservableObject {
         return (try? FileManager.default.copyItem(at: source, to: LibraryStore.directory.appendingPathComponent(name))) != nil ? name : nil
     }
 
-    private func exportSigned(source: URL, name: String, cert: ImportedCertificate?, keep: String?, id: UUID) async {
+    private func exportSigned(source: URL, name: String, cert: ImportedCertificate?, keep: String?, id: UUID, custom: SideloadedApp? = nil) async {
         let safe = name.replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-")
         let dest = FoundIPAStore.signedDirectory.appendingPathComponent("\(safe.isEmpty ? "App" : safe) (signée).ipa")
         try? FileManager.default.removeItem(at: dest)
         let ok = await run(id, needsAccount: cert == nil) {
             self.append("Signature de « \(name) » avec \(cert.map { "le certificat \($0.title)" } ?? "l'identifiant Apple") (sans installer)…")
+            var source = source
+            if let custom, custom.custom?.isEmpty == false { source = try await self.customized(custom) }
             if let cert {
                 _ = try await self.signCustom(source, cert: cert, keep: keep, export: dest)
             } else {
@@ -1001,23 +1020,16 @@ final class AppModel: ObservableObject {
         let cert = selfCertificate
         return await run(UUID(), needsAccount: cert == nil) {
             guard await WiFi.isConnected else { throw EngineError(message: WiFi.required) }
-            let copy = FileManager.default.temporaryDirectory.appendingPathComponent("self/SideloadLocal.app")
-            try? FileManager.default.removeItem(at: copy.deletingLastPathComponent())
-            try FileManager.default.createDirectory(at: copy.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try FileManager.default.copyItem(at: Bundle.main.bundleURL, to: copy)
             // Remet l'identifiant d'origine : la signature y rajoute l'équipe, comme la première fois.
             // On garde l'identifiant actuel sans le suffixe d'équipe : c'est celui déjà
             // créé sur le compte (même s'il a été emprunté à une autre app), donc pas
-            // de nouvel identifiant d'app consommé.
-            let infoURL = copy.appendingPathComponent("Info.plist")
-            guard var info = try PropertyListSerialization.propertyList(from: Data(contentsOf: infoURL), format: nil) as? [String: Any] else {
-                throw EngineError(message: "Info.plist de Sideload Local illisible.")
-            }
-            let current = info["CFBundleIdentifier"] as? String ?? ""
+            // de nouvel identifiant d'app consommé. Le widget suit (même préfixe).
+            let current = Bundle.main.bundleIdentifier ?? ""
             let base = Self.baseBundleID(current)
-            info["CFBundleIdentifier"] = base != current ? base : (info["SLBaseBundleIdentifier"] as? String ?? current)
-            try PropertyListSerialization.data(fromPropertyList: info, format: .binary, options: 0).write(to: infoURL)
-            self.append("Re-signature de Sideload Local (\(info["CFBundleIdentifier"] ?? "?"))… (l'app va se fermer)")
+            let original = Bundle.main.object(forInfoDictionaryKey: "SLBaseBundleIdentifier") as? String
+            let wanted = base != current ? base : (original ?? current)
+            let copy = try await self.engine.prepareApp(Bundle.main.bundleURL, bundleID: wanted)
+            self.append("Re-signature de Sideload Local (\(wanted))… (l'app va se fermer)")
             if let cert {
                 _ = try await self.signCustom(copy, cert: cert, keep: current)
             } else {
@@ -1475,7 +1487,7 @@ final class AppModel: ObservableObject {
             // Sécurité : on n'installe par-dessus l'app que si c'est bien Sideload Local.
             guard isSelf(app) else {
                 try? FileManager.default.removeItem(at: app.ipaURL)
-                if let icon = app.iconURL { try? FileManager.default.removeItem(at: icon) }
+                if let icon = app.ipaIconURL { try? FileManager.default.removeItem(at: icon) }
                 throw EngineError(message: "l'IPA téléchargée n'est pas Sideload Local (\(app.sourceBundleID ?? "?"))")
             }
             if let old = downloadedUpdate { try? FileManager.default.removeItem(at: old.ipaURL) }

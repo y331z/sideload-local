@@ -183,11 +183,27 @@ enum SourceClient {
         let subtitle: String
         let iconURL: URL?
         let versions: [AvailableVersion]
+        var about = ""
+        var category = ""
+        var screenshots: [URL] = []
     }
 
     struct Catalog {
         let name: String
         let apps: [CatalogApp]
+        /// Identifiants mis en avant par la source.
+        var featured: [String] = []
+    }
+
+    /// Captures : anciennes sources « screenshotURLs », nouvelles « screenshots » (liens,
+    /// objets avec « imageURL », ou listes séparées iPhone / iPad).
+    private static func screenshots(_ app: [String: Any]) -> [URL] {
+        var raw = app["screenshots"] ?? app["screenshotURLs"]
+        if let byDevice = raw as? [String: Any] { raw = byDevice["iphone"] ?? byDevice["ipad"] }
+        return (raw as? [Any] ?? []).compactMap { item in
+            let link = item as? String ?? (item as? [String: Any])?["imageURL"] as? String
+            return link.flatMap(URL.init(string:)).flatMap { $0.scheme == "https" ? $0 : nil }
+        }
     }
 
     /// Lit une source AltStore (format « apps » avec « versions », ou ancien format à plat).
@@ -208,12 +224,14 @@ enum SourceClient {
                                                  notes: app["versionDescription"] as? String ?? "", size: int64(app["size"]),
                                                  sourceName: name))
             }
+            let about = app["localizedDescription"] as? String ?? ""
             return CatalogApp(bundleID: bundleID, name: app["name"] as? String ?? bundleID,
                               developer: app["developerName"] as? String ?? "",
                               subtitle: app["subtitle"] as? String ?? (app["localizedDescription"] as? String ?? ""),
-                              iconURL: (app["iconURL"] as? String).flatMap(URL.init(string:)), versions: versions)
+                              iconURL: (app["iconURL"] as? String).flatMap(URL.init(string:)), versions: versions,
+                              about: about, category: (app["category"] as? String ?? "").lowercased(), screenshots: screenshots(app))
         }
-        return Catalog(name: name, apps: apps)
+        return Catalog(name: name, apps: apps, featured: root["featuredApps"] as? [String] ?? [])
     }
 
     /// Dépôts GitHub dont le nom ressemble à l'app et qui publient des .ipa (recherche automatique).

@@ -5,10 +5,14 @@
 //! - signature de l'IPA, puis installation par AFC + installation_proxy à
 //!   travers RSD (seul chemin accepté par le réseau depuis iOS 27).
 
+pub mod appdata;
 pub mod custom;
+pub mod customize;
 pub mod ffi;
+pub mod jit;
 pub mod journal;
 pub mod local_pairing;
+pub mod tweaks;
 
 use tracing::{info, warn};
 
@@ -60,6 +64,8 @@ pub struct DevicePairing {
     pub remote_pairing: Vec<u8>,
     pub udid: String,
     pub port: u16,
+    /// Numéro unique de la puce (image développeur, pour JIT).
+    pub ecid: Option<u64>,
 }
 
 impl DevicePairing {
@@ -76,7 +82,8 @@ impl DevicePairing {
             .and_then(|v| v.as_unsigned_integer())
             .and_then(|p| u16::try_from(p).ok())
             .unwrap_or(49152);
-        Ok(Self { remote_pairing, udid, port })
+        let ecid = dict.get("ECID").and_then(|v| v.as_unsigned_integer());
+        Ok(Self { remote_pairing, udid, port, ecid })
     }
 }
 
@@ -496,6 +503,14 @@ impl Engine {
         prepare_app(ipa, &self.data_dir, Some(bundle_id))
     }
 
+    /// Extrait l'IPA et applique les changements demandés (nom, icône, identifiant, iOS
+    /// minimum, tweaks). Le dossier .app retourné est à passer à `sign_and_install`.
+    pub fn customize(&self, ipa: &std::path::Path, options: &customize::Customization) -> Result<PathBuf> {
+        let app = prepare_app(ipa, &self.data_dir, None)?;
+        customize::apply(&app, options, &self.data_dir.join("tweaks-work"))?;
+        Ok(app)
+    }
+
     /// Signe l'IPA avec l'identifiant Apple puis l'installe à travers le tunnel
     /// (ou l'enregistre en IPA signée).
     pub async fn sign_and_install(
@@ -766,6 +781,9 @@ pub(crate) fn prepare_app(path: &std::path::Path, data_dir: &std::path::Path, ne
     let work = data_dir.join("rebundled");
     if path.starts_with(&work) {
         let _ = std::fs::remove_dir_all(path.join("Watch"));
+        if let Some(new_id) = new_id {
+            rename_bundle(path, new_id)?;
+        }
         return Ok(path.to_path_buf());
     }
     let _ = std::fs::remove_dir_all(&work);
@@ -784,26 +802,43 @@ pub(crate) fn prepare_app(path: &std::path::Path, data_dir: &std::path::Path, ne
             .ok_or("Pas de dossier .app dans l'IPA")?
     };
     let _ = std::fs::remove_dir_all(app.join("Watch"));
-    let Some(new_id) = new_id else { return Ok(app) };
-    let old_id = read_bundle_info(&app).0;
-    let mut stack = vec![app.clone()];
+    if let Some(new_id) = new_id {
+        rename_bundle(&app, new_id)?;
+    }
+    Ok(app)
+}
+
+/// Info.plist de l'app et de toutes ses extensions (PlugIns, Extensions).
+fn bundle_dirs(app: &std::path::Path) -> Vec<PathBuf> {
+    let mut found = Vec::new();
+    let mut stack = vec![app.to_path_buf()];
     while let Some(dir) = stack.pop() {
-        let info = dir.join("Info.plist");
-        if let Ok(mut dict) = plist::from_file::<_, plist::Dictionary>(&info) {
-            if let Some(id) = dict.get("CFBundleIdentifier").and_then(|v| v.as_string()).map(str::to_string) {
-                if let Some(rest) = id.strip_prefix(&old_id) {
-                    dict.insert("CFBundleIdentifier".into(), format!("{new_id}{rest}").into());
-                    plist::to_file_binary(&info, &dict).map_err(|e| err("Info.plist", e))?;
-                }
-            }
-        }
         for sub in ["PlugIns", "Extensions"] {
             if let Ok(entries) = std::fs::read_dir(dir.join(sub)) {
                 stack.extend(entries.filter_map(|e| e.ok().map(|e| e.path())).filter(|p| p.is_dir()));
             }
         }
+        found.push(dir);
     }
-    Ok(app)
+    found
+}
+
+/// Donne l'identifiant `new_id` à l'app, et le même préfixe à ses extensions.
+fn rename_bundle(app: &std::path::Path, new_id: &str) -> Result<()> {
+    let old_id = read_bundle_info(app).0;
+    if old_id.is_empty() || old_id == new_id {
+        return Ok(());
+    }
+    for dir in bundle_dirs(app) {
+        let info = dir.join("Info.plist");
+        let Ok(mut dict) = plist::from_file::<_, plist::Dictionary>(&info) else { continue };
+        let Some(id) = dict.get("CFBundleIdentifier").and_then(|v| v.as_string()).map(str::to_string) else { continue };
+        if let Some(rest) = id.strip_prefix(&old_id) {
+            dict.insert("CFBundleIdentifier".into(), format!("{new_id}{rest}").into());
+            plist::to_file_binary(&info, &dict).map_err(|e| err("Info.plist", e))?;
+        }
+    }
+    Ok(())
 }
 
 fn copy_dir(from: &std::path::Path, to: &std::path::Path) -> std::io::Result<()> {

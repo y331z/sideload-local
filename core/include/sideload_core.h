@@ -39,6 +39,15 @@ char *sl_ipa_details(const char *ipa_path, const char *icon_dest, char **out);
 char *sl_uninstall(SlEngine *engine, const uint8_t *pairing, size_t pairing_len, const char *ip, uint16_t port,
                    const char *bundle_id);
 char *sl_prepare_app(SlEngine *engine, const char *ipa_path, const char *bundle_id, char **out_path);
+// Changements avant signature : une ligne « clé\tvaleur » (id, nom, icones, ios, tweak).
+char *sl_customize_app(SlEngine *engine, const char *ipa_path, const char *options, char **out_path);
+// Données d'une app (Documents, Library) : sauvegarde dans l'archive path, ou restauration.
+char *sl_app_data(SlEngine *engine, const uint8_t *pairing, size_t pairing_len, const char *ip, uint16_t port,
+                  const char *bundle_id, const char *path, bool restore, SlProgressFn progress, void *ctx);
+// Ouvre l'app avec JIT. Erreur « IMAGE » : télécharger l'image développeur dans image_dir et recommencer.
+char *sl_enable_jit(SlEngine *engine, const uint8_t *pairing, size_t pairing_len, const char *ip, uint16_t port,
+                    const char *bundle_id, const char *image_dir, SlProgressFn progress, void *ctx);
+char *sl_archive(const char *dir, const char *archive, bool unzip);
 
 // Création du fichier d'appairage sur l'iPhone (local_pairing.rs).
 typedef struct LpHost LpHost;

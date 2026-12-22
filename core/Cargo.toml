@@ -1,6 +1,6 @@
 [package]
 name = "sideload-core"
-version = "1.9.11"
+version = "2.0.0"
 edition = "2024"
 license = "MIT"
 description = "Cœur de Sideload Local : connexion Apple ID, signature et installation d'IPA via le tunnel Remote Pairing"
@@ -17,7 +17,7 @@ cli = ["dep:rpassword"]
 
 [dependencies]
 isideload = { git = "https://github.com/nab138/isideload", rev = "aa13fece9b77eee5f16c682a1e36d3306a9befc9", default-features = false, features = ["install", "fs-storage", "tokio-mt"] }
-idevice = { version = "0.1.68", default-features = false, features = ["ring", "remote_pairing", "rsd", "tunnel_tcp_stack", "afc", "installation_proxy", "misagent", "springboardservices"] }
+idevice = { version = "0.1.68", default-features = false, features = ["ring", "remote_pairing", "rsd", "tunnel_tcp_stack", "afc", "installation_proxy", "misagent", "springboardservices", "house_arrest", "debug_proxy", "dvt", "mobile_image_mounter", "tss"] }
 tokio = { version = "1", features = ["rt-multi-thread", "net", "time", "macros", "sync"] }
 zip = { version = "9.9", default-features = false, features = ["deflate"] }
 tracing = "0.1"
@@ -31,6 +31,11 @@ apple-codesign-quick = "0.1.0"
 p12-keystore = { version = "0.3.0-rc4", package = "isideload-p12-keystore" }
 x509-cert = "0.2.5"
 rsa = "0.9.9"
+# Tweaks (.deb) : archive ar > data.tar.{gz,xz,lzma,zst}, décompressée en Rust pur.
+tar = { version = "0.4", default-features = false }
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+lzma-rs = "0.3"
+ruzstd = "0.8"
 
 [profile.release]
 opt-level = "s"

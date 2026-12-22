@@ -104,6 +104,18 @@ Structure :
 
 ## Nouveautés
 
+### 2.0.0
+
+- **Store** : à la une, nouveautés, catégories, captures d'écran et recherche dans toutes tes sources à la fois.
+- **Téléchargements** : file d'attente, pause, reprise, et iOS continue même app fermée. L'app arrive dans Mes apps, sans s'installer toute seule.
+- **Tout mettre à jour** et **Tout re-signer**, avec l'avancée globale.
+- **Modifier une app avant de la signer** : nom, icône, identifiant, iOS minimum, et tweaks `.dylib` / `.deb` (IPA déchiffrée obligatoire ; ElleKit se télécharge en un geste).
+- **Dupliquer** une app (chaque copie compte dans la limite de 3 apps d'un compte gratuit).
+- **Sauvegarde de Sideload Local** (apps, sources, réglages) vers Fichiers ou iCloud Drive. Les mots de passe, certificats et le fichier d'appairage n'y sont jamais.
+- **Données d'une app** : sauvegarde et restauration (signature de développement, non chiffré).
+- **JIT** pour les émulateurs. Sur iOS 26 et plus, il ne marche pas avec toutes les apps ni tous les iPhone.
+- **Widget** des jours restants et **Dynamic Island** pendant une installation.
+
 ### 1.9.11
 
 - **Fichier d'appairage sans ordinateur** (iOS 27 ou plus) : Réglages › **Créer le fichier sur cet iPhone**, puis Réglages d'iOS › Confidentialité et sécurité › Mode développeur, et choisis « Sideload Local ». Le fichier est enregistré tout seul et marche aussi dans GPS Local (bouton **Partager**). `gpslocal-pair` et l'import restent disponibles.
