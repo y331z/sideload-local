@@ -15,6 +15,7 @@ enum ReleaseNotes {
                     new: [],
                     fixes: ["Installer et signer les apps remarche en données mobiles.",
                             "La recherche de ports, qui pouvait déranger LocalDevVPN, est retirée.",
+                            "Sideload Local ne se connecte plus à l'iPhone tout seul à l'ouverture (ça pouvait couper GPS Local).",
                             "Seule la mise à jour de Sideload Local lui-même demande le Wi‑Fi."]),
         ReleaseNote(version: "1.9.5",
                     new: [],

@@ -70,7 +70,6 @@ struct SideloadLocalApp: App {
                     await model.scanIPAs()
                     await model.checkForUpdate()
                     await model.autoRefreshNow(.open)
-                    await model.detectInstalledApps(manual: false)
                     await model.checkAppUpdates(manual: false)
                 }
                 case .background: model.scheduleBackgroundRefresh()
