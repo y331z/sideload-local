@@ -104,9 +104,13 @@ Structure :
 
 ## Nouveautés
 
+### 2.0.1
+
+- **Store** : des sources officielles sont déjà là (AltStore, SideStore, SideStore Team Picks, UTM, DolphiniOS) ; le bouton **+** en ajoute d'autres. Une source supprimée ne revient pas.
+
 ### 2.0.0
 
-- **Store** : à la une, nouveautés, catégories, captures d'écran et recherche dans toutes tes sources à la fois. Des sources officielles sont déjà là (AltStore, SideStore, SideStore Team Picks, UTM, DolphiniOS) ; le bouton **+** en ajoute d'autres.
+- **Store** : à la une, nouveautés, catégories, captures d'écran et recherche dans toutes tes sources à la fois.
 - **Téléchargements** : file d'attente, pause, reprise, et iOS continue même app fermée. L'app arrive dans Mes apps, sans s'installer toute seule.
 - **Tout mettre à jour** et **Tout re-signer**, avec l'avancée globale.
 - **Modifier une app avant de la signer** : nom, icône, identifiant, iOS minimum, et tweaks `.dylib` / `.deb` (IPA déchiffrée obligatoire ; ElleKit se télécharge en un geste).
