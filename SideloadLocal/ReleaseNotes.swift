@@ -11,6 +11,9 @@ struct ReleaseNote: Identifiable {
 
 enum ReleaseNotes {
     static let all: [ReleaseNote] = [
+        ReleaseNote(version: "1.9.11",
+                    new: ["Créer le fichier d'appairage directement sur l'iPhone, sans ordinateur (iOS 27 ou plus) : Réglages › Créer le fichier sur cet iPhone."],
+                    fixes: []),
         ReleaseNote(version: "1.9.10",
                     new: [],
                     fixes: ["Écran État de la connexion : les lignes reprennent une taille normale."]),

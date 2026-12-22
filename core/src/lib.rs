@@ -8,6 +8,7 @@
 pub mod custom;
 pub mod ffi;
 pub mod journal;
+pub mod local_pairing;
 
 use tracing::{info, warn};
 

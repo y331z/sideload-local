@@ -7,7 +7,7 @@ var appSupport: URL {
     return url
 }
 
-/// GPSLocal-iPhone.plist (créé par gpslocal-pair) : le même fichier que GPS Local.
+/// GPSLocal-iPhone.plist (créé sur l'iPhone ou par gpslocal-pair) : le même fichier que GPS Local.
 enum PairingStore {
     static var url: URL { appSupport.appendingPathComponent("device.plist") }
 
@@ -21,7 +21,18 @@ enum PairingStore {
     static func save(from source: URL) throws {
         let scoped = source.startAccessingSecurityScopedResource()
         defer { if scoped { source.stopAccessingSecurityScopedResource() } }
-        let data = try Data(contentsOf: source)
+        try save(try Data(contentsOf: source))
+    }
+
+    /// Copie à partager, sous le nom attendu par Sideload Local et GPS Local.
+    static func copyToShare() -> URL? {
+        let copy = FileManager.default.temporaryDirectory.appendingPathComponent("GPSLocal-iPhone.plist")
+        guard let data = try? Data(contentsOf: url),
+              (try? data.write(to: copy, options: [.atomic, .completeFileProtection])) != nil else { return nil }
+        return copy
+    }
+
+    static func save(_ data: Data) throws {
         let dict = (try? PropertyListSerialization.propertyList(from: data, format: nil)) as? [String: Any]
         guard dict?["Format"] as? String == "GPSLocal/1", dict?["RemotePairing"] is Data else {
             throw EngineError(message: "Ce n'est pas un fichier GPSLocal-iPhone.plist (créé par gpslocal-pair).")

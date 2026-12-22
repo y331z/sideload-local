@@ -1,6 +1,6 @@
 [package]
 name = "sideload-core"
-version = "1.9.10"
+version = "1.9.11"
 edition = "2024"
 license = "MIT"
 description = "Cœur de Sideload Local : connexion Apple ID, signature et installation d'IPA via le tunnel Remote Pairing"
@@ -18,7 +18,7 @@ cli = ["dep:rpassword"]
 [dependencies]
 isideload = { git = "https://github.com/nab138/isideload", rev = "aa13fece9b77eee5f16c682a1e36d3306a9befc9", default-features = false, features = ["install", "fs-storage", "tokio-mt"] }
 idevice = { version = "0.1.68", default-features = false, features = ["ring", "remote_pairing", "rsd", "tunnel_tcp_stack", "afc", "installation_proxy", "misagent", "springboardservices"] }
-tokio = { version = "1", features = ["rt-multi-thread", "net", "time", "macros"] }
+tokio = { version = "1", features = ["rt-multi-thread", "net", "time", "macros", "sync"] }
 zip = { version = "9.9", default-features = false, features = ["deflate"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "std", "registry"] }

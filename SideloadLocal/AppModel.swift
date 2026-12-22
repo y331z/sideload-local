@@ -376,10 +376,20 @@ final class AppModel: ObservableObject {
     func importPairing(_ url: URL) {
         do {
             try PairingStore.save(from: url)
-            UserDefaults.standard.removeObject(forKey: "rpPort")
-            hasPairing = true
-            append("Fichier d'appairage importé.")
+            pairingChanged("Fichier d'appairage importé.")
         } catch { append("Erreur : \(error.localizedDescription)") }
+    }
+
+    /// Fichier créé sur l'iPhone (écran « Créer le fichier »).
+    func savePairing(_ data: Data) throws {
+        try PairingStore.save(data)
+        pairingChanged("Fichier d'appairage créé sur l'iPhone.")
+    }
+
+    private func pairingChanged(_ message: String) {
+        UserDefaults.standard.removeObject(forKey: "rpPort")
+        hasPairing = true
+        append(message)
     }
 
     func importIPA(_ url: URL, install: Bool = false) {
@@ -1154,7 +1164,7 @@ final class AppModel: ObservableObject {
             append("→ Les serveurs d'Apple sont momentanément indisponibles (erreur 503). Sideload Local a déjà réessayé plusieurs fois : réessaie dans quelques minutes.")
             loggedIn = false
         } else if text.contains("Vérification de l'appairage") {
-            append("→ L'iPhone ne fait plus confiance à ce fichier d'appairage (réinitialisation, mise à jour, autre ordinateur). Branche l'iPhone, touche « Se fier », refais GPSLocal-iPhone.plist avec gpslocal-pair puis importe-le dans Réglages.")
+            append("→ L'iPhone ne fait plus confiance à ce fichier d'appairage (réinitialisation, mise à jour, autre ordinateur). Recrée-le : Réglages › Créer le fichier sur cet iPhone (iOS 27 ou plus), ou avec gpslocal-pair sur un Mac ou un PC.")
         } else if text.contains("-20970") || text.contains("-22406") {
             append("→ Apple refuse l'identifiant ou le mot de passe. Vérifie le mot de passe (pas un mot de passe d'app) et l'adresse e-mail complète.")
             loggedIn = false

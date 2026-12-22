@@ -134,7 +134,7 @@ struct AppsView: View {
             List {
                 if !model.hasPairing {
                     Section {
-                        Label("Importe GPSLocal-iPhone.plist dans Réglages pour commencer.", systemImage: "exclamationmark.triangle")
+                        Label("Ajoute le fichier d'appairage dans Réglages pour commencer.", systemImage: "exclamationmark.triangle")
                             .foregroundStyle(.orange)
                     }
                 }
@@ -731,11 +731,16 @@ struct SettingsView: View {
         NavigationStack {
             Form {
                 Section {
+                    if OnDevicePairing.isSupported {
+                        NavigationLink("Créer le fichier sur cet iPhone") {
+                            OnDevicePairingView(name: "Sideload Local", replacing: model.hasPairing) { try model.savePairing($0) }
+                        }
+                    }
                     Button(model.hasPairing ? "Remplacer GPSLocal-iPhone.plist" : "Importer GPSLocal-iPhone.plist") { importing = true }
                 } header: {
                     Text("Appairage")
                 } footer: { InfoNote {
-                    Text("Le même fichier que GPS Local, créé une fois avec gpslocal-pair sur un Mac ou un PC.")
+                    Text("Le même fichier que GPS Local. Il se crée sur cet iPhone (iOS 27 ou plus), ou avec gpslocal-pair sur un Mac ou un PC.")
                 } }
                 Section {
                     NavigationLink { ConnectionView() } label: {

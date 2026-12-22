@@ -39,3 +39,11 @@ char *sl_ipa_details(const char *ipa_path, const char *icon_dest, char **out);
 char *sl_uninstall(SlEngine *engine, const uint8_t *pairing, size_t pairing_len, const char *ip, uint16_t port,
                    const char *bundle_id);
 char *sl_prepare_app(SlEngine *engine, const char *ipa_path, const char *bundle_id, char **out_path);
+
+// Création du fichier d'appairage sur l'iPhone (local_pairing.rs).
+typedef struct LpHost LpHost;
+LpHost *lp_host_new(const char *name, char **out);
+char *lp_host_accept(const LpHost *host, uint32_t timeout_seconds, char **out_plist);
+void lp_host_cancel(const LpHost *host);
+void lp_host_free(LpHost *host);
+void lp_string_free(char *text);
