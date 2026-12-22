@@ -32,15 +32,7 @@ struct SideloadLocalApp: App {
             .preferredColorScheme(theme == "light" ? .light : theme == "dark" ? .dark : nil)
             .transaction { if reduceAnimations { $0.animation = nil } }
             .sheet(item: $model.whatsNew) { info in WhatsNewView(info: info) }
-            .alert("Connexion impossible", isPresented: Binding(get: { model.wifiPrompt != nil && model.prompt == nil },
-                                                                set: { if !$0 { model.wifiPrompt = nil } }),
-                   presenting: model.wifiPrompt) { _ in
-                Button("Réglages Wi‑Fi") { model.wifiPrompt = nil; NetworkMonitor.openWiFiSettings() }
-                Button("OK", role: .cancel) { model.wifiPrompt = nil }
-            } message: { p in
-                Text(p.queued.map { "LocalDevVPN ne marche qu'en Wi‑Fi. Connecte l'iPhone à un réseau Wi‑Fi.\n\n\($0)" }
-                     ?? String(localized: "LocalDevVPN ne marche qu'en Wi‑Fi. Connecte l'iPhone à un réseau Wi‑Fi, puis réessaie."))
-            }
+            .modifier(WiFiRequiredAlert(model: model))
             .sheet(item: $model.linkFlow) { flow in LinkFlowView(flow: flow).environmentObject(model) }
             .sheet(item: $model.limitPrompt) { prompt in LimitPromptView(prompt: prompt).environmentObject(model) }
             .alert("Sideload Local", isPresented: Binding(get: { model.linkMessage != nil && model.prompt == nil },
@@ -1275,5 +1267,32 @@ struct CertificatesView: View {
         case "pc": return "PC Windows"
         default: return cert.name
         }
+    }
+}
+
+/// Fenêtre « Connexion impossible : Wi‑Fi requis ». À part de la vue principale :
+/// dans la même expression, le compilateur n'arrive plus à vérifier les types.
+struct WiFiRequiredAlert: ViewModifier {
+    @ObservedObject var model: AppModel
+
+    private var isPresented: Binding<Bool> {
+        Binding(get: { model.wifiPrompt != nil && model.prompt == nil },
+                set: { if !$0 { model.wifiPrompt = nil } })
+    }
+
+    func body(content: Content) -> some View {
+        content.alert("Connexion impossible", isPresented: isPresented, presenting: model.wifiPrompt) { _ in
+            Button("Réglages Wi‑Fi") { model.wifiPrompt = nil; NetworkMonitor.openWiFiSettings() }
+            Button("OK", role: .cancel) { model.wifiPrompt = nil }
+        } message: { p in
+            Text(text(p))
+        }
+    }
+
+    private func text(_ prompt: WiFiPrompt) -> String {
+        if let queued = prompt.queued {
+            return "LocalDevVPN ne marche qu'en Wi‑Fi. Connecte l'iPhone à un réseau Wi‑Fi.\n\n\(queued)"
+        }
+        return String(localized: "LocalDevVPN ne marche qu'en Wi‑Fi. Connecte l'iPhone à un réseau Wi‑Fi, puis réessaie.")
     }
 }
