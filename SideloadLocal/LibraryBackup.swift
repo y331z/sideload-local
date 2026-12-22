@@ -1,7 +1,7 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Sauvegarde de Sideload Local : apps, sources et réglages. Jamais les mots de passe,
+/// Sauvegarde de Solo : apps, sources et réglages. Jamais les mots de passe,
 /// les certificats ni le fichier d'appairage.
 struct LibraryBackupInfo: Codable {
     var format = 1
@@ -17,8 +17,8 @@ struct LibraryBackupInfo: Codable {
 }
 
 enum LibraryBackup {
-    private static let stringKeys = ["theme", "accent", "anisette", "ip"]
-    private static let flagKeys = ["autoRefresh", "autoSwitchAccount", "liquidGlass", "reduceAnimations"]
+    private static let stringKeys = ["theme", "accent", "anisette", "ip", "travelMode", SoloTool.startKey]
+    private static let flagKeys = ["autoRefresh", "autoSwitchAccount", "liquidGlass", "reduceAnimations", "realistic"]
     private static let numberKeys = ["refreshDaysBefore"]
 
     /// Crée l'archive dans un dossier temporaire. Appelé hors du fil principal.
@@ -47,7 +47,7 @@ enum LibraryBackup {
                 do { try files.linkItem(at: source, to: target) } catch { try files.copyItem(at: source, to: target) }
             }
         }
-        let result = work.appendingPathComponent("Sideload Local \(fileStamp()).zip")
+        let result = work.appendingPathComponent("Solo \(fileStamp()).zip")
         try archive(content, result, extract: false)
         try? files.removeItem(at: content)
         return result
@@ -70,7 +70,7 @@ enum LibraryBackup {
         guard let data = try? Data(contentsOf: work.appendingPathComponent("sauvegarde.json")),
               let info = try? JSONDecoder().decode(LibraryBackupInfo.self, from: data) else {
             try? FileManager.default.removeItem(at: work)
-            throw EngineError(message: String(localized: "Ce fichier n'est pas une sauvegarde de Sideload Local."))
+            throw EngineError(message: String(localized: "Ce fichier n'est pas une sauvegarde de Solo."))
         }
         return (info, work)
     }
@@ -87,7 +87,7 @@ extension AppModel {
     func makeBackup(withIPA: Bool) async throws -> URL {
         let apps = apps, sources = SourceStore.userSources
         let url = try await Task.detached(priority: .userInitiated) { try LibraryBackup.create(apps: apps, sources: sources, withIPA: withIPA) }.value
-        append("Sauvegarde de Sideload Local créée (\(apps.count) app(s)).")
+        append("Sauvegarde de Solo créée (\(apps.count) app(s)).")
         return url
     }
 

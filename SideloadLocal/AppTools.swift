@@ -13,7 +13,7 @@ struct BatchProgress: Equatable {
 }
 
 extension AppModel {
-    /// Apps re-signées par « Tout re-signer » (Sideload Local passe en dernier).
+    /// Apps re-signées par « Tout re-signer » (Solo passe en dernier).
     var resignableApps: [SideloadedApp] { apps.filter { $0.hasIPA && $0.isInstalled && !isSelf($0) } }
 
     func updateAll() async {
@@ -24,7 +24,7 @@ extension AppModel {
         }
     }
 
-    /// Re-signe toutes les apps installées, puis Sideload Local lui-même (iOS ferme alors l'app).
+    /// Re-signe toutes les apps installées, puis Solo lui-même (iOS ferme alors l'app).
     func resignAll() async {
         let ok = await runBatch(title: String(localized: "Re-signature des apps"), resignableApps) { app in await self.install(app) }
         if ok { await refreshSelf() }
@@ -112,7 +112,7 @@ func fileStamp() -> String {
 }
 
 enum DataBackupStore {
-    /// Visible dans Fichiers › Sur mon iPhone › Sideload Local › Données.
+    /// Visible dans Fichiers › Sur mon iPhone › Solo › Données.
     static var directory: URL {
         let url = FoundIPAStore.documents.appendingPathComponent("Données", isDirectory: true)
         try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
@@ -154,7 +154,7 @@ extension AppModel {
             let size = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
             dataBackups.append(DataBackup(file: file, bundleID: bundleID, appName: app.name, date: Date(), size: Int64(size), automatic: automatic))
             DataBackupStore.save(dataBackups)
-            if !automatic { toolMessage = String(localized: "Données de « \(app.name) » sauvegardées. Tu les retrouves dans Fichiers › Sur mon iPhone › Sideload Local › Données.") }
+            if !automatic { toolMessage = String(localized: "Données de « \(app.name) » sauvegardées. Tu les retrouves dans Fichiers › Sur mon iPhone › Solo › Données.") }
         } else if !lastError.contains(WiFi.marker) {
             toolMessage = String(localized: "Sauvegarde impossible : \(lastError)")
         }
@@ -306,7 +306,7 @@ extension AppModel {
             if busyApp == nil, batch == nil { LiveProgress.end() }
             return
         }
-        let name = apps.first { $0.id == id }?.name ?? "Sideload Local"
+        let name = apps.first { $0.id == id }?.name ?? "Solo"
         LiveProgress.show(.init(appName: name, step: step, progress: min(1, max(0, progress)),
                                 count: batch.map { String(localized: "\($0.index) sur \($0.total)") } ?? ""))
     }
@@ -316,7 +316,7 @@ extension AppModel {
         var items = apps.filter { $0.isInstalled && !isSelf($0) }.compactMap { app in
             app.expiresAt.map { WidgetSnapshot.Item(id: app.id.uuidString, name: app.name, expires: $0) }
         }
-        if let date = selfExpiresAt { items.append(.init(id: "self", name: "Sideload Local", expires: date)) }
+        if let date = selfExpiresAt { items.append(.init(id: "self", name: "Solo", expires: date)) }
         guard items != lastWidgetItems else { return }
         lastWidgetItems = items
         if WidgetSnapshot(items: items, updated: Date()).save() { WidgetCenter.shared.reloadAllTimelines() }

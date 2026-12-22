@@ -96,8 +96,18 @@
 		<string>_remotepairing-pairable-host._tcp</string>
 		<string>_pairing-probe._tcp</string>
 	</array>
+	<key>NSCameraUsageDescription</key>
+	<string>Solo utilise l'appareil photo pour lire les QR codes et les codes-barres.</string>
+	<key>NSFaceIDUsageDescription</key>
+	<string>Solo utilise Face ID pour protéger tes codes 2FA.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Solo enregistre dans Photos les images que tu as nettoyées.</string>
+	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
+	<string>Solo reste actif en arrière-plan pour garder la position simulée.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Solo reste actif en arrière-plan pour garder la position simulée.</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Sideload Local se connecte aux services développeur de cet iPhone à travers le tunnel LocalDevVPN (10.7.0.1) pour installer des apps, et peut créer le fichier d'appairage.</string>
+	<string>Solo se connecte aux services développeur de cet iPhone à travers le tunnel LocalDevVPN (10.7.0.1) pour installer des apps ou simuler la position, et peut créer le fichier d'appairage.</string>
 	<key>NSSupportsLiveActivities</key>
 	<true/>
 	<key>SLUpdateRepository</key>
@@ -107,6 +117,7 @@
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>audio</string>
+		<string>location</string>
 		<string>fetch</string>
 		<string>processing</string>
 	</array>
@@ -129,6 +140,23 @@
 				<key>public.filename-extension</key>
 				<array>
 					<string>ipa</string>
+				</array>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>com.topografix.gpx</string>
+			<key>UTTypeDescription</key>
+			<string>Trajet GPX</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.xml</string>
+			</array>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>gpx</string>
 				</array>
 			</dict>
 		</dict>

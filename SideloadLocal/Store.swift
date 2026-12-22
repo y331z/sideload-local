@@ -163,6 +163,7 @@ struct StoreView: View {
                 if query.isEmpty { home } else { results }
             }
             .navigationTitle("Store")
+            .homeButton()
             .searchable(text: $query, prompt: "Apps, développeurs")
             .navigationDestination(for: StoreRoute.self) { StoreRouteView(route: $0) }
             .modifier(AddSourceSheet(isPresented: $adding))

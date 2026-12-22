@@ -9,7 +9,7 @@ use std::{
     path::PathBuf,
 };
 
-use crate::{AppIdChoice, Destination, DevelopmentCertificate, DevicePairing, Engine, InstalledApp, Tunnel, TwoFactorCallbackParams, TwoFactorCallbackResponse, custom::CustomIdentity, customize::Customization, open_tunnel};
+use crate::{location::LocationSession, AppIdChoice, Destination, DevelopmentCertificate, DevicePairing, Engine, InstalledApp, Tunnel, TwoFactorCallbackParams, TwoFactorCallbackResponse, custom::CustomIdentity, customize::Customization, open_tunnel};
 
 pub struct SlEngine {
     runtime: tokio::runtime::Runtime,
@@ -621,6 +621,29 @@ pub unsafe extern "C" fn sl_app_data(
     }
 }
 
+/// Tunnel avec les services développeur (JIT, position simulée) : monte l'image développeur
+/// si elle ne l'est pas. Erreur « IMAGE » : ses fichiers manquent dans `dir`.
+async fn developer_tunnel(host: &str, port: u16, pairing: &DevicePairing, dir: &str, mounting: impl Fn()) -> Result<Tunnel, String> {
+    let mut tunnel = connect(host, port, pairing).await?;
+    if tunnel.has_developer_services() {
+        return Ok(tunnel);
+    }
+    let dir = std::path::Path::new(dir);
+    if !["Image.dmg", "Image.dmg.trustcache", "BuildManifest.plist"].iter().all(|n| dir.join(n).is_file()) {
+        return Err("IMAGE".into());
+    }
+    let ecid = pairing.ecid.ok_or("Le fichier d'appairage ne contient pas l'ECID de l'iPhone : recrée-le.")?;
+    mounting();
+    tunnel.mount_developer_image(dir, ecid).await?;
+    // Les nouveaux services n'apparaissent que dans un nouveau tunnel.
+    drop(tunnel);
+    tunnel = connect(host, port, pairing).await?;
+    if !tunnel.has_developer_services() {
+        return Err("L'image développeur est montée, mais iOS ne montre pas encore ses services : réessaie dans quelques secondes.".into());
+    }
+    Ok(tunnel)
+}
+
 /// Ouvre l'app `bundle_id` avec JIT activé. `image_dir` : dossier de l'image développeur
 /// (montée seulement si elle ne l'est pas). Retourne NULL ou l'erreur ; l'erreur
 /// « IMAGE » veut dire : télécharge l'image développeur dans `image_dir` et recommence.
@@ -645,22 +668,7 @@ pub unsafe extern "C" fn sl_enable_jit(
     let (Some(id), Some(dir)) = (unsafe { from_c(bundle_id) }, unsafe { from_c(image_dir) }) else { return to_c("argument invalide") };
     let report = reporter(progress, ctx);
     let result: Result<(), String> = sl.runtime.block_on(async {
-        let mut tunnel = connect(&host, port, &pairing).await?;
-        if !tunnel.has_developer_services() {
-            let dir = std::path::Path::new(&dir);
-            if !["Image.dmg", "Image.dmg.trustcache", "BuildManifest.plist"].iter().all(|n| dir.join(n).is_file()) {
-                return Err("IMAGE".into());
-            }
-            let ecid = pairing.ecid.ok_or("Le fichier d'appairage ne contient pas l'ECID de l'iPhone : recrée-le.")?;
-            report("Montage de l'image développeur…", 0.2);
-            tunnel.mount_developer_image(dir, ecid).await?;
-            // Les nouveaux services n'apparaissent que dans un nouveau tunnel.
-            drop(tunnel);
-            tunnel = connect(&host, port, &pairing).await?;
-            if !tunnel.has_developer_services() {
-                return Err("L'image développeur est montée, mais iOS ne montre pas encore ses services : réessaie dans quelques secondes.".into());
-            }
-        }
+        let mut tunnel = developer_tunnel(&host, port, &pairing, &dir, || report("Montage de l'image développeur…", 0.2)).await?;
         tunnel.enable_jit(&id, &report).await
     });
     match result {
@@ -678,5 +686,83 @@ pub unsafe extern "C" fn sl_archive(dir: *const c_char, archive: *const c_char, 
     match result {
         Ok(()) => std::ptr::null_mut(),
         Err(e) => to_c(e),
+    }
+}
+
+/// Position simulée. Moteur séparé de `SlEngine` : ni une installation en cours, ni un
+/// changement de serveur anisette ne doivent couper la simulation.
+pub struct SlLocation {
+    runtime: tokio::runtime::Runtime,
+    session: Option<LocationSession>,
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn sl_location_new() -> *mut SlLocation {
+    match tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build() {
+        Ok(runtime) => Box::into_raw(Box::new(SlLocation { runtime, session: None })),
+        Err(_) => std::ptr::null_mut(),
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sl_location_free(location: *mut SlLocation) {
+    if !location.is_null() {
+        drop(unsafe { Box::from_raw(location) });
+    }
+}
+
+/// Ouvre le tunnel, monte l'image développeur si besoin, puis fixe la position. Remplace
+/// une session déjà ouverte. Retourne NULL, ou l'erreur (« IMAGE » : voir `sl_enable_jit`).
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sl_location_start(
+    location: *mut SlLocation,
+    pairing: *const u8,
+    pairing_len: usize,
+    ip: *const c_char,
+    port: u16,
+    image_dir: *const c_char,
+    latitude: f64,
+    longitude: f64,
+) -> *mut c_char {
+    let Some(sl) = (unsafe { location.as_mut() }) else { return to_c("moteur absent") };
+    let pairing = match unsafe { read_pairing(pairing, pairing_len) } {
+        Ok(p) => p,
+        Err(e) => return to_c(e),
+    };
+    let host = unsafe { from_c(ip) }.unwrap_or_default();
+    let Some(dir) = (unsafe { from_c(image_dir) }) else { return to_c("argument invalide") };
+    sl.session = None;
+    let result = sl.runtime.block_on(async {
+        let tunnel = developer_tunnel(&host, port, &pairing, &dir, || tracing::info!("Montage de l'image développeur…")).await?;
+        LocationSession::open(tunnel, latitude, longitude).await
+    });
+    match result {
+        Ok(session) => {
+            sl.session = Some(session);
+            std::ptr::null_mut()
+        }
+        Err(e) => to_c(e),
+    }
+}
+
+/// Déplace la position sans rouvrir la connexion.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sl_location_set(location: *mut SlLocation, latitude: f64, longitude: f64) -> *mut c_char {
+    let Some(sl) = (unsafe { location.as_mut() }) else { return to_c("moteur absent") };
+    let Some(session) = sl.session.as_ref() else { return to_c("Le tunnel n'est pas ouvert.") };
+    match sl.runtime.block_on(session.set(latitude, longitude)) {
+        Ok(()) => std::ptr::null_mut(),
+        Err(e) => to_c(e),
+    }
+}
+
+/// Ferme la session ; `clear` rend d'abord sa vraie position à l'iPhone.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sl_location_stop(location: *mut SlLocation, clear: bool) {
+    let Some(sl) = (unsafe { location.as_mut() }) else { return };
+    if let Some(session) = sl.session.take() {
+        if clear {
+            sl.runtime.block_on(session.clear());
+        }
     }
 }

@@ -3,7 +3,7 @@ import Network
 import UIKit
 
 /// État du réseau, suivi en continu. LocalDevVPN ne marche qu'en Wi‑Fi : sans Wi‑Fi,
-/// tout ce qui passe par le tunnel (installer, re-signer, mettre à jour Sideload Local,
+/// tout ce qui passe par le tunnel (installer, re-signer, mettre à jour Solo,
 /// détecter les apps) attend ; le reste (signer en IPA, sources, comptes) marche en 4G.
 @MainActor
 final class NetworkMonitor: ObservableObject {

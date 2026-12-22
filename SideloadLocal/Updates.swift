@@ -296,7 +296,7 @@ enum SourceStore {
         set { UserDefaults.standard.set(newValue, forKey: "altSources") }
     }
 
-    /// Liste de sources connues, rangée dans le dépôt GitHub de Sideload Local
+    /// Liste de sources connues, rangée dans le dépôt GitHub de Solo
     /// (sources.json) : elle peut s'enrichir sans nouvelle version de l'app.
     static func knownSources() async -> [String] {
         guard !AppModel.repository.isEmpty,

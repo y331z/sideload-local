@@ -1,4 +1,4 @@
-// Interface C du cœur Rust de Sideload Local (voir src/ffi.rs).
+// Interface C du cœur Rust de Solo (voir src/ffi.rs).
 #pragma once
 #include <stdbool.h>
 #include <stddef.h>
@@ -47,6 +47,18 @@ char *sl_app_data(SlEngine *engine, const uint8_t *pairing, size_t pairing_len, 
 // Ouvre l'app avec JIT. Erreur « IMAGE » : télécharger l'image développeur dans image_dir et recommencer.
 char *sl_enable_jit(SlEngine *engine, const uint8_t *pairing, size_t pairing_len, const char *ip, uint16_t port,
                     const char *bundle_id, const char *image_dir, SlProgressFn progress, void *ctx);
+// Position simulée (module GPS). Moteur à part : une installation ne la coupe pas.
+typedef struct SlLocation SlLocation;
+SlLocation *sl_location_new(void);
+void sl_location_free(SlLocation *location);
+// Ouvre le tunnel et fixe la position ; elle tient tant que la connexion est ouverte.
+// Erreur « IMAGE » : télécharger l'image développeur dans image_dir et recommencer.
+char *sl_location_start(SlLocation *location, const uint8_t *pairing, size_t pairing_len, const char *ip, uint16_t port,
+                        const char *image_dir, double latitude, double longitude);
+char *sl_location_set(SlLocation *location, double latitude, double longitude);
+// clear : rend d'abord sa vraie position à l'iPhone. Ferme le tunnel dans tous les cas.
+void sl_location_stop(SlLocation *location, bool clear);
+
 char *sl_archive(const char *dir, const char *archive, bool unzip);
 
 // Création du fichier d'appairage sur l'iPhone (local_pairing.rs).

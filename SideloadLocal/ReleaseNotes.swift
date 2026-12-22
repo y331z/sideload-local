@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Notes de version, courtes, affichées après une mise à jour de Sideload Local.
+/// Notes de version, courtes, affichées après une mise à jour de Solo.
 /// À compléter à chaque version : nouveautés, et corrections seulement s'il y en a.
 struct ReleaseNote: Identifiable {
     var id: String { version }
@@ -11,6 +11,13 @@ struct ReleaseNote: Identifiable {
 
 enum ReleaseNotes {
     static let all: [ReleaseNote] = [
+        ReleaseNote(version: "3.0.0",
+                    new: ["Sideload Local devient Solo : une seule app, avec un accueil pour choisir ce que tu veux ouvrir.",
+                          "GPS Local est intégré, avec le même fichier d'appairage. Tu peux reprendre tes lieux depuis l'ancienne app (GPS › Réglages).",
+                          "Six nouveaux outils : codes QR, codes 2FA, photos sans le lieu et en PDF, réseau, état de l'iPhone, texte et mots de passe.",
+                          "Les réglages communs sont réunis en haut à droite de l'accueil.",
+                          "Siri et Raccourcis : « Ouvre GPS avec Solo », « Va à Maison avec Solo »."],
+                    fixes: ["Solo ne se re-signe plus tout seul pendant une position simulée, ce qui l'aurait arrêtée."]),
         ReleaseNote(version: "2.0.2",
                     new: ["9 sources de plus : Provenance, Manic EMU, Geode, iSH, iTorrent, LiveContainer, StikDebug, Aidoku et Feather.",
                           "Fiche d'une app : développeur, version, iOS minimum, jailbreak et taille."],
@@ -116,7 +123,7 @@ struct WhatsNewView: View {
                     HStack(spacing: 14) {
                         AppIconView(url: Bundle.main.url(forResource: "AppIcon60x60@2x", withExtension: "png"), size: 56)
                         VStack(alignment: .leading, spacing: 3) {
-                            Text("Sideload Local \(info.to)").font(.headline)
+                            Text("Solo \(info.to)").font(.headline)
                             Text("Mis à jour depuis la \(info.from)").font(.subheadline).foregroundStyle(.secondary)
                         }
                     }

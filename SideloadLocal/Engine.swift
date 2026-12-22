@@ -46,7 +46,7 @@ private let appIDsThunk: SlCertsFn = { ctx, list, out, length in
     return fill(prompts.appIDs(list.map { String(cString: $0) } ?? ""), out, length)
 }
 
-private func take(_ pointer: UnsafeMutablePointer<CChar>?) -> String? {
+func take(_ pointer: UnsafeMutablePointer<CChar>?) -> String? {
     guard let pointer else { return nil }
     defer { sl_string_free(pointer) }
     return String(cString: pointer)
@@ -68,7 +68,7 @@ struct CustomIdentity {
 }
 
 /// Donne au cœur l'adresse des octets (NULL si vide), le temps de l'appel.
-private func withBytes<T>(_ data: Data?, _ body: (UnsafePointer<UInt8>?, Int) throws -> T) rethrows -> T {
+func withBytes<T>(_ data: Data?, _ body: (UnsafePointer<UInt8>?, Int) throws -> T) rethrows -> T {
     guard let data, !data.isEmpty else { return try body(nil, 0) }
     return try data.withUnsafeBytes { raw in try body(raw.bindMemory(to: UInt8.self).baseAddress, raw.count) }
 }

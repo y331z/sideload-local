@@ -10,3 +10,4 @@ Vendor/*.a
 xcuserdata/
 *.xcworkspace/xcuserdata/
 .DS_Store
+.build/

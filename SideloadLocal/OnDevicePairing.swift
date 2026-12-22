@@ -4,7 +4,7 @@ import SwiftUI
 import UIKit
 
 // Création du fichier d'appairage sur l'iPhone lui-même (iOS 27 et plus), sans ordinateur.
-// Fichier identique dans Sideload Local et GPS Local (partie Rust : local_pairing.rs).
+// Partie Rust : local_pairing.rs.
 //
 // L'app s'annonce sur le réseau local comme un ordinateur ; l'utilisateur la choisit dans
 // Réglages › Confidentialité et sécurité › Mode développeur, et iOS fait l'échange de clés.
@@ -279,7 +279,7 @@ struct OnDevicePairingView: View {
                         Label("Partager le fichier", systemImage: "square.and.arrow.up")
                     }
                 } footer: {
-                    Text("Le même fichier marche dans Sideload Local et GPS Local. Il contient une clé privée : garde-le pour toi.")
+                    Text("Le même fichier sert au Sideload et au GPS. Il contient une clé privée : garde-le pour toi.")
                 }
             }
         }

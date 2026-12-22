@@ -12,6 +12,7 @@ pub mod ffi;
 pub mod jit;
 pub mod journal;
 pub mod local_pairing;
+pub mod location;
 pub mod tweaks;
 
 use tracing::{info, warn};

@@ -1,0 +1,245 @@
+import SwiftUI
+
+/// Racine de l'app : l'accueil, ou le module ouvert.
+struct SoloRoot: View {
+    @StateObject private var solo = SoloModel.shared
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        ZStack {
+            screen.id(solo.screen).transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.97)))
+        }
+        .animation(.easeOut(duration: 0.2), value: solo.screen)
+    }
+
+    @ViewBuilder private var screen: some View {
+        switch solo.screen {
+        case .home: HomeView()
+        case .settings: SoloSettingsView()
+        case .tool(.sideload): SideloadModule()
+        case .tool(.gps): GPSModule()
+        case .tool(.codes): CodesView()
+        case .tool(.authenticator): AuthenticatorView()
+        case .tool(.photos): PhotosToolView()
+        case .tool(.network): NetworkToolView()
+        case .tool(.device): DeviceView()
+        case .tool(.text): TextToolView()
+        }
+    }
+}
+
+/// Module Sideload : apps, Store, compte et réglages.
+struct SideloadModule: View {
+    @EnvironmentObject private var model: AppModel
+
+    var body: some View {
+        TabView(selection: $model.tab) {
+            AppsView().tabItem { Label("Apps", systemImage: "square.stack.3d.up") }.tag(0)
+            StoreView().tabItem { Label("Store", systemImage: "bag") }.tag(3)
+                .badge(model.appsWithUpdates.count)
+            AccountView().tabItem { Label("Compte", systemImage: "person.crop.circle") }.tag(1)
+            SideloadSettingsView().tabItem { Label("Réglages", systemImage: "gearshape") }.tag(2)
+        }
+    }
+}
+
+extension View {
+    /// Retour à l'accueil, en haut à gauche de l'écran principal d'un module.
+    func homeButton() -> some View {
+        toolbar {
+            ToolbarItem(placement: .topBarLeading) {
+                Button { SoloModel.shared.close() } label: { Image(systemName: "square.grid.2x2.fill") }
+                    .accessibilityLabel("Accueil de Solo")
+            }
+        }
+    }
+}
+
+// MARK: - Accueil
+
+struct HomeView: View {
+    @EnvironmentObject private var model: AppModel
+    @ObservedObject private var gps = GPSModel.shared
+    @ScaledMetric(relativeTo: .subheadline) private var tileWidth = 96.0
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 32) {
+                    VStack(spacing: 12) {
+                        if let update = model.latestKnownUpdate {
+                            NoticeRow(text: "Solo \(update.version) est disponible", symbol: "arrow.down.circle.fill", tint: .green) { model.openUpdates() }
+                        }
+                        if !model.hasPairing {
+                            NoticeRow(text: "Relie Solo à cet iPhone pour utiliser le Sideload et le GPS", symbol: "link", tint: .orange) { SoloModel.shared.open(.settings) }
+                        }
+                        SideloadCard()
+                        GPSCard(gps: gps)
+                    }
+                    VStack(alignment: .leading, spacing: 16) {
+                        Text("Outils").font(.title2.bold()).accessibilityAddTraits(.isHeader)
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: tileWidth), spacing: 12, alignment: .top)], spacing: 22) {
+                            ForEach(SoloTool.tools) { ToolTile(tool: $0) }
+                        }
+                    }
+                }
+                .padding(.horizontal, 20)
+                .padding(.top, 8)
+                .padding(.bottom, 32)
+            }
+            .background(Color(.systemGroupedBackground))
+            .navigationTitle("Solo")
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { SoloModel.shared.open(.settings) } label: { Image(systemName: "gearshape") }
+                        .accessibilityLabel("Réglages de Solo")
+                }
+            }
+        }
+    }
+}
+
+/// Icône d'un module, dessinée comme une icône d'app.
+struct ToolIcon: View {
+    let tool: SoloTool
+    var size = 60.0
+
+    var body: some View {
+        RoundedRectangle(cornerRadius: size * 0.225, style: .continuous)
+            .fill(tool.color)
+            .frame(width: size, height: size)
+            .overlay {
+                Image(systemName: tool.symbol)
+                    .font(.system(size: size * 0.44, weight: .semibold))
+                    .foregroundStyle(.white)
+            }
+            .accessibilityHidden(true)
+    }
+}
+
+private struct ToolTile: View {
+    let tool: SoloTool
+
+    var body: some View {
+        Button { SoloModel.shared.open(.tool(tool)) } label: {
+            VStack(spacing: 8) {
+                ToolIcon(tool: tool, size: 64)
+                Text(tool.title).font(.subheadline).foregroundStyle(.primary).lineLimit(2).multilineTextAlignment(.center)
+            }
+            .frame(maxWidth: .infinity)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PressStyle())
+    }
+}
+
+/// Carte d'une grande app : son icône, son nom et ce qui s'y passe en ce moment.
+private struct MainCard<Accessory: View>: View {
+    let tool: SoloTool
+    let status: String
+    var progress: Double?
+    @ViewBuilder let accessory: Accessory
+
+    var body: some View {
+        HStack(spacing: 14) {
+            Button { SoloModel.shared.open(.tool(tool)) } label: {
+                HStack(spacing: 14) {
+                    ToolIcon(tool: tool)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(tool.title).font(.title3.weight(.semibold)).foregroundStyle(.primary)
+                        Text(status).font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.leading).lineLimit(3)
+                        if let progress { ProgressView(value: min(1, max(0, progress))).padding(.top, 2) }
+                    }
+                    Spacer(minLength: 0)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(PressStyle())
+            accessory
+        }
+        .padding(16)
+        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+    }
+}
+
+private struct SideloadCard: View {
+    @EnvironmentObject private var model: AppModel
+
+    var body: some View {
+        MainCard(tool: .sideload, status: status, progress: model.isBusy ? model.progress : nil) {
+            if !model.isBusy, !model.appsWithUpdates.isEmpty {
+                Text("\(model.appsWithUpdates.count)")
+                    .font(.footnote.bold().monospacedDigit()).foregroundStyle(.white)
+                    .padding(.horizontal, 8).frame(minWidth: 26, minHeight: 26)
+                    .background(.red, in: Capsule())
+                    .accessibilityLabel("\(model.appsWithUpdates.count) mises à jour")
+            }
+        }
+    }
+
+    private var status: String {
+        if model.isBusy { return model.step.isEmpty ? String(localized: "Opération en cours…") : model.step }
+        let installed = model.apps.filter(\.isInstalled)
+        guard !installed.isEmpty else { return String(localized: "Installe des apps depuis l'iPhone, sans ordinateur") }
+        let next = installed.compactMap { app in app.expiresAt.map { (app.name, $0) } }.min { $0.1 < $1.1 }
+        guard let next else { return String(localized: "\(installed.count) apps installées") }
+        if next.1 <= Date() { return String(localized: "\(next.0) a expiré : à re-signer") }
+        return String(localized: "\(next.0) expire \(next.1.formatted(.relative(presentation: .named)))")
+    }
+}
+
+private struct GPSCard: View {
+    @ObservedObject var gps: GPSModel
+
+    var body: some View {
+        MainCard(tool: .gps, status: status) {
+            if gps.isActive {
+                Button("Arrêter", role: .destructive) { Task { await gps.stop() } }
+                    .buttonStyle(.bordered).buttonBorderShape(.capsule)
+                    .disabled(gps.isBusy)
+            }
+        }
+    }
+
+    private var status: String {
+        if gps.isBusy { return String(localized: "Connexion…") }
+        guard gps.isActive else { return String(localized: "Change la position de l'iPhone, suis un trajet") }
+        if gps.waitingWiFi { return String(localized: "En attente du Wi‑Fi") }
+        return String(localized: "Position simulée : \(gps.history.first?.name ?? String(format: "%.4f, %.4f", gps.latitude, gps.longitude))")
+    }
+}
+
+/// Information qui demande une action (mise à jour, appairage).
+private struct NoticeRow: View {
+    let text: LocalizedStringKey
+    let symbol: String
+    let tint: Color
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 12) {
+                Image(systemName: symbol).font(.title3).foregroundStyle(tint)
+                Text(text).font(.subheadline.weight(.medium)).foregroundStyle(.primary).multilineTextAlignment(.leading)
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 14)
+            .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        }
+        .buttonStyle(PressStyle())
+    }
+}
+
+/// Léger enfoncement au toucher ; simple fondu si les animations sont réduites.
+struct PressStyle: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .opacity(configuration.isPressed ? 0.7 : 1)
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.97 : 1)
+            .animation(.easeOut(duration: 0.15), value: configuration.isPressed)
+    }
+}

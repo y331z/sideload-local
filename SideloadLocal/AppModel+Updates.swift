@@ -338,7 +338,7 @@ extension AppModel {
                 app.source = p.source
                 app.sourceVersion = p.sourceVersion
                 if isSelf(app) {
-                    append("C'est Sideload Local : mise à jour sur place.")
+                    append("C'est Solo : mise à jour sur place.")
                     Task { await self.updateSelf(from: app) }
                     return
                 }

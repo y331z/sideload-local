@@ -56,5 +56,5 @@ pub fn init(path: &Path) {
         .with_writer(|| FileWriter);
     let _ = tracing_subscriber::registry().with(layer).with(filter).try_init();
     std::panic::set_hook(Box::new(|info| tracing::error!(target: "app", "PANIC : {info}")));
-    tracing::info!(target: "app", "──── démarrage (Sideload Local {}) ────", env!("CARGO_PKG_VERSION"));
+    tracing::info!(target: "app", "──── démarrage (Solo {}) ────", env!("CARGO_PKG_VERSION"));
 }

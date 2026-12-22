@@ -88,7 +88,7 @@ struct AppearanceView: View {
                 Toggle("Effet Liquid Glass", isOn: $liquidGlass)
                 Toggle("Réduire les animations", isOn: $reduceAnimations)
             } footer: { InfoNote {
-                Text("Liquid Glass s'applique aux bannières et cartes de Sideload Local (iOS 26 ou plus). Les barres d'iOS suivent toujours le réglage du système.")
+                Text("Liquid Glass s'applique aux bannières et cartes de Solo (iOS 26 ou plus). Les barres d'iOS suivent toujours le réglage du système.")
             } }
             Section {
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 4), spacing: 16) {
@@ -207,7 +207,7 @@ struct LimitPromptView: View {
         NavigationStack {
             List {
                 Section {
-                    Text("Avec un identifiant Apple gratuit, iOS n'accepte que 3 apps à la fois (Sideload Local compris). Choisis une app à retirer de l'iPhone pour installer « \(prompt.app.name) ». Son IPA reste dans Sideload Local : tu pourras la réinstaller plus tard (ses données seront perdues).")
+                    Text("Avec un identifiant Apple gratuit, iOS n'accepte que 3 apps à la fois (Solo compris). Choisis une app à retirer de l'iPhone pour installer « \(prompt.app.name) ». Son IPA reste dans Solo : tu pourras la réinstaller plus tard (ses données seront perdues).")
                         .font(.callout)
                 }
                 Section("Retirer de l'iPhone") {
@@ -325,7 +325,7 @@ struct AppDetailView: View {
             .confirmationDialog("Retirer « \(app.name) » de l'iPhone ?", isPresented: $showRemove, titleVisibility: .visible) {
                 Button("Retirer", role: .destructive) { Task { await model.removeFromDevice(app) } }
             } message: {
-                Text(app.hasIPA ? "Ses données sur l'iPhone sont supprimées. L'IPA reste dans Sideload Local pour la réinstaller." : "Ses données sont supprimées, et elle disparaît de la liste (pas d'IPA gardée).")
+                Text(app.hasIPA ? "Ses données sur l'iPhone sont supprimées. L'IPA reste dans Solo pour la réinstaller." : "Ses données sont supprimées, et elle disparaît de la liste (pas d'IPA gardée).")
             }
         } else {
             Text("App introuvable.").foregroundStyle(.secondary)
@@ -378,7 +378,7 @@ struct AppDetailView: View {
         } header: {
             Text("Source des mises à jour")
         } footer: { InfoNote {
-            Text("Sideload Local ne propose que des versions plus récentes que la tienne, de cette source seulement. Avant d'installer, il vérifie dans l'IPA que c'est la même app, pas plus ancienne, et le même mod.")
+            Text("Solo ne propose que des versions plus récentes que la tienne, de cette source seulement. Avant d'installer, il vérifie dans l'IPA que c'est la même app, pas plus ancienne, et le même mod.")
         } }
     }
 
@@ -533,7 +533,7 @@ struct SourcesView: View {
                     } header: {
                         Text("Sources trouvées automatiquement")
                     } footer: { InfoNote {
-                        Text("Trouvées par identifiant d'app (sources AltStore) ou par nom (GitHub). À confirmer : avant toute mise à jour, Sideload Local vérifie que c'est la même app et le même mod.")
+                        Text("Trouvées par identifiant d'app (sources AltStore) ou par nom (GitHub). À confirmer : avant toute mise à jour, Solo vérifie que c'est la même app et le même mod.")
                     } }
                 }
 
@@ -606,7 +606,7 @@ struct AccountsSection: View {
         } header: {
             Text("Comptes Apple (\(model.accounts.count))")
         } footer: { InfoNote {
-            Text("Touche un compte pour l'utiliser. Chaque app est re-signée avec le compte qui l'a installée. Quand un compte n'a plus d'identifiant d'app (0 sur 10), Sideload Local peut passer tout seul au compte suivant.")
+            Text("Touche un compte pour l'utiliser. Chaque app est re-signée avec le compte qui l'a installée. Quand un compte n'a plus d'identifiant d'app (0 sur 10), Solo peut passer tout seul au compte suivant.")
         } }
         .sheet(isPresented: $adding) {
             NavigationStack {
@@ -764,11 +764,11 @@ struct LanguageView: View {
                     }
                 }
             } footer: { InfoNote {
-                Text("La langue change au prochain lancement de Sideload Local. Le journal (diagnostic) reste en français.")
+                Text("La langue change au prochain lancement de Solo. Le journal (diagnostic) reste en français.")
             } }
         }
         .navigationTitle("Langue")
-        .alert("Redémarrer Sideload Local ?", isPresented: $restart) {
+        .alert("Redémarrer Solo ?", isPresented: $restart) {
             Button("Redémarrer") { exit(0) }
             Button("Plus tard", role: .cancel) {}
         } message: {
@@ -916,7 +916,7 @@ struct ConnectionView: View {
                 capability("Mises à jour des apps, sources, téléchargements", works: true)
                 capability("Comptes Apple, certificats, identifiants d'app", works: true)
                 capability("Installer ou re-signer une app", works: false)
-                capability("Mettre à jour Sideload Local", works: false)
+                capability("Mettre à jour Solo", works: false)
                 capability("Détecter les apps de l'iPhone", works: false)
             }
 
@@ -940,7 +940,7 @@ struct ConnectionView: View {
 
             Section {
                 Button { NetworkMonitor.openWiFiSettings() } label: { Label("Ouvrir les réglages Wi‑Fi", systemImage: "wifi") }
-                Button { NetworkMonitor.openAppSettings() } label: { Label("Autorisations de Sideload Local (réseau local)", systemImage: "lock.shield") }
+                Button { NetworkMonitor.openAppSettings() } label: { Label("Autorisations de Solo (réseau local)", systemImage: "lock.shield") }
                 Button {
                     Task { await model.detectInstalledApps(manual: true) }
                 } label: {

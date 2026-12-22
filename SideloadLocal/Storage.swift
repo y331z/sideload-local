@@ -7,7 +7,7 @@ var appSupport: URL {
     return url
 }
 
-/// GPSLocal-iPhone.plist (créé sur l'iPhone ou par gpslocal-pair) : le même fichier que GPS Local.
+/// GPSLocal-iPhone.plist (créé sur l'iPhone ou par gpslocal-pair), commun à tous les modules.
 enum PairingStore {
     static var url: URL { appSupport.appendingPathComponent("device.plist") }
 
@@ -24,7 +24,7 @@ enum PairingStore {
         try save(try Data(contentsOf: source))
     }
 
-    /// Copie à partager, sous le nom attendu par Sideload Local et GPS Local.
+    /// Copie à partager, sous le nom que Solo attend.
     static func copyToShare() -> URL? {
         let copy = FileManager.default.temporaryDirectory.appendingPathComponent("GPSLocal-iPhone.plist")
         guard let data = try? Data(contentsOf: url),
@@ -41,7 +41,7 @@ enum PairingStore {
     }
 }
 
-/// Une app ajoutée à Sideload Local (l'IPA est gardée pour la re-signer tous les 7 jours).
+/// Une app ajoutée à Solo (l'IPA est gardée pour la re-signer tous les 7 jours).
 struct SideloadedApp: Codable, Identifiable, Hashable {
     var id = UUID()
     var fileName: String
@@ -244,7 +244,7 @@ extension CertificateStore {
 
 // MARK: - IPA présentes sur l'iPhone
 
-/// Fichier .ipa trouvé dans Fichiers (dossier de Sideload Local ou dossier ajouté).
+/// Fichier .ipa trouvé dans Fichiers (dossier de Solo ou dossier ajouté).
 struct FoundIPA: Identifiable, Hashable {
     var id: String { url.path }
     let url: URL
@@ -258,7 +258,7 @@ struct FoundIPA: Identifiable, Hashable {
 }
 
 enum FoundIPAStore {
-    /// Dossier de Sideload Local visible dans Fichiers › Sur mon iPhone › Sideload Local.
+    /// Dossier de Solo visible dans Fichiers › Sur mon iPhone › Solo.
     static var documents: URL { FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0] }
     /// IPA signées par « Signer » (non listées dans la recherche).
     static var signedDirectory: URL {
@@ -345,7 +345,7 @@ enum FoundIPAStore {
                                       folder: label))
             }
         }
-        walk(documents, depth: 0, label: "Sideload Local")
+        walk(documents, depth: 0, label: "Solo")
         for folder in folders() {
             let scoped = folder.startAccessingSecurityScopedResource()
             walk(folder, depth: 0, label: folder.lastPathComponent)

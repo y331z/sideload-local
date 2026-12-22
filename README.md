@@ -1,73 +1,101 @@
-<p align="center"><img src="Support/AppIcon-1024.png" width="128" alt="Icône Sideload Local"></p>
+<p align="center"><img src="Support/AppIcon-1024.png" width="128" alt="Icône de Solo"></p>
 
-# Sideload Local
+# Solo
 
-Installe des IPA sur ton iPhone **depuis l'iPhone lui-même**, sans ordinateur et sans jailbreak.
+**Une seule app, plusieurs outils** : installer des apps, simuler la position GPS, lire des QR codes, garder ses codes 2FA, nettoyer ses photos… Tout se passe **sur l'iPhone lui-même**, sans ordinateur et sans jailbreak.
 
-Sideload Local signe l'IPA avec ton identifiant Apple (ou un certificat que tu importes), comme Sideloadly ou AltStore, puis l'installe à travers le tunnel local de LocalDevVPN. Il re-signe aussi tes apps (et lui-même) tous les 7 jours, toujours sans ordinateur.
+Solo réunit **Sideload Local** et **GPS Local**. C'est la suite de Sideload Local : elle s'installe par-dessus et garde tes apps, tes comptes et tes réglages.
 
 **[⬇️ Télécharger la dernière version](../../releases/latest)**
 
 ## Ce qu'il te faut
 
+Les outils marchent tels quels. Pour le **Sideload** et le **GPS** :
+
 | | |
 |---|---|
-| iPhone | iOS 17 ou plus récent (testé sur iOS 27.3), **Mode développeur** activé (Réglages › Confidentialité et sécurité › Mode développeur) |
-| **LocalDevVPN** | Gratuit sur l'App Store ([code source](https://github.com/jkcoxson/LocalDevVPN)). Il crée le tunnel `10.7.0.1` qui permet à l'app de parler à l'iPhone. |
-| `GPSLocal-iPhone.plist` | Le fichier d'appairage, le même que pour [GPS Local](https://github.com/y331z/gps-local#2-obtenir-le-fichier-gpslocal-iphoneplist). Il se crée **une seule fois** : dans l'app sur iOS 27 ou plus (sans ordinateur), sinon sur un Mac ou un PC avec `gpslocal-pair`. |
-| Un identifiant Apple | Gratuit suffit. Un compte secondaire est conseillé. |
-| [Sideloadly](https://sideloadly.io) ou AltStore | **Une seule fois**, pour installer Sideload Local lui-même (l'IPA n'est pas signée). |
+| iPhone | iOS 17 ou plus récent, **Mode développeur** activé (Réglages › Confidentialité et sécurité › Mode développeur) |
+| **LocalDevVPN** | ([code source](https://github.com/jkcoxson/LocalDevVPN)) Crée le tunnel `10.7.0.1` qui permet à l'app de parler à l'iPhone, en Wi‑Fi seulement. Il n'est plus proposé sur l'App Store : si tu l'as déjà eu, il se retélécharge depuis tes achats. |
+| Fichier d'appairage | `GPSLocal-iPhone.plist`, le même pour le Sideload et le GPS. Il se crée **une seule fois** : dans l'app sur iOS 27 ou plus, sinon sur un Mac ou un PC avec [`gpslocal-pair`](https://github.com/y331z/gps-local#2-obtenir-le-fichier-gpslocal-iphoneplist). |
+| Un identifiant Apple | Pour le Sideload. Gratuit suffit ; un compte secondaire est conseillé. |
+| [Sideloadly](https://sideloadly.io) ou AltStore | **Une seule fois**, pour installer Solo (l'IPA n'est pas signée). |
 
 ## Installation
 
+**Tu as déjà Sideload Local** : Réglages › Mises à jour › Rechercher une mise à jour. L'app devient Solo, rien n'est perdu.
+
+**Sinon** :
+
 1. Télécharge **`SideloadLocal.ipa`** depuis la [dernière release](../../releases/latest).
 2. Installe-la avec Sideloadly (ou AltStore), puis sur l'iPhone : Réglages › Général › VPN et gestion de l'appareil › fais confiance à ton identifiant Apple.
-3. Dans Sideload Local, onglet **Réglages** : **Créer le fichier sur cet iPhone** (iOS 27 ou plus), ou importe `GPSLocal-iPhone.plist`.
-4. Onglet **Compte** : connecte-toi avec ton identifiant Apple (code de validation à deux facteurs si demandé).
+3. Dans les réglages de Solo (en haut à droite de l'accueil) : **Créer le fichier sur cet iPhone** (iOS 27 ou plus), ou importe `GPSLocal-iPhone.plist`.
+4. **Sideload › Compte** : connecte-toi avec ton identifiant Apple.
 5. Allume **LocalDevVPN**.
 
-## Utilisation
+## Sideload
 
-- **Ajouter une app** : bouton **+** dans l'onglet Apps, ou « Ouvrir avec Sideload Local » depuis Fichiers ou Safari sur un fichier `.ipa`.
-- **IPA sur l'iPhone** : les `.ipa` rangées dans Fichiers › Sur mon iPhone › **Sideload Local** (et dans les dossiers que tu ajoutes, par ex. Téléchargements : **+** › « Chercher les IPA dans un dossier ») apparaissent dans l'onglet Apps avec deux boutons : **Installer** (ajoute l'app à « Mes apps » et l'installe) et **Signer** (crée l'IPA signée dans Fichiers › Sur mon iPhone › Sideload Local › Signées, sans l'installer, à partager).
-- **Apps déjà signées** : Sideload Local détecte les apps déjà installées et signées sur l'iPhone (par Sideloadly, AltStore, un certificat…) et les ajoute à « Mes apps » avec la vraie date d'expiration de leur profil. Pour pouvoir les re-signer, ajoute leur IPA (touche longuement l'app › Ajouter l'IPA) ; si l'IPA est déjà dans Fichiers, elle est rattachée toute seule. La détection se fait à l'ouverture et en tirant la liste vers le bas (LocalDevVPN connecté).
+- **Ajouter une app** : bouton **+** dans l'onglet Apps, ou « Ouvrir avec Solo » depuis Fichiers ou Safari sur un fichier `.ipa`.
+- **IPA sur l'iPhone** : les `.ipa` rangées dans Fichiers › Sur mon iPhone › **Solo** (et dans les dossiers que tu ajoutes, par ex. Téléchargements : **+** › « Chercher les IPA dans un dossier ») apparaissent dans l'onglet Apps avec deux boutons : **Installer** (ajoute l'app à « Mes apps » et l'installe) et **Signer** (crée l'IPA signée dans Fichiers › Sur mon iPhone › Solo › Signées, sans l'installer, à partager).
+- **Apps déjà signées** : Solo détecte les apps déjà installées et signées sur l'iPhone (par Sideloadly, AltStore, un certificat…) et les ajoute à « Mes apps » avec la vraie date d'expiration de leur profil. Pour pouvoir les re-signer, ajoute leur IPA (touche longuement l'app › Ajouter l'IPA) ; si l'IPA est déjà dans Fichiers, elle est rattachée toute seule. La détection se fait à l'ouverture et en tirant la liste vers le bas (LocalDevVPN connecté).
 - **Certificat importé** (Compte › Signature) : au lieu de l'identifiant Apple, signe avec ton propre certificat (`.p12` + mot de passe + profil `.mobileprovision`) : compte développeur payant, certificat d'entreprise… L'iPhone doit être dans le profil (sauf profil d'entreprise). Choisis la signature par défaut, ou app par app (touche longuement une app). Avec un profil générique (`*`), l'app garde son identifiant ; avec un profil explicite, elle prend celui du profil et ses extensions sont retirées.
 - **Installer** puis, tous les 7 jours, **Re-signer**. L'IPA reste gardée dans l'app pour ça.
-- **Mettre à jour Sideload Local** : à l'ouverture, l'app regarde la dernière release de ce dépôt GitHub. S'il y a plus récent, une **bannière verte « Mise à jour disponible »** s'affiche en haut de « Mes apps ». Touche-la (ou Réglages › Mises à jour) : **Mettre à jour** télécharge la nouvelle version avec une barre d'avancée et un journal (erreurs comprises), puis **Redémarrer** l'installe par-dessus l'app sous le même identifiant. iOS ferme l'app : rouvre-la. Tu peux aussi ajouter une `SideloadLocal.ipa` avec **+**.
-- **Re-signer Sideload Local** : bouton dans l'onglet Apps. iOS ferme l'app pendant la mise à jour, c'est normal.
-- **Re-signature automatique** (Réglages) : tes apps, puis Sideload Local lui-même, sont re-signées toutes seules avant d'expirer. Voir ci-dessous.
+- **Mettre à jour Solo** : à l'ouverture, l'app regarde la dernière release de ce dépôt GitHub. S'il y a plus récent, une **bannière verte « Mise à jour disponible »** s'affiche en haut de « Mes apps ». Touche-la (ou les réglages de Solo › Mises à jour) : **Mettre à jour** télécharge la nouvelle version avec une barre d'avancée et un journal (erreurs comprises), puis **Redémarrer** l'installe par-dessus l'app sous le même identifiant. iOS ferme l'app : rouvre-la. Tu peux aussi ajouter une `SideloadLocal.ipa` avec **+**.
+- **Re-signer Solo** : bouton dans l'onglet Apps. iOS ferme l'app pendant la mise à jour, c'est normal.
+- **Re-signature automatique** (Réglages) : tes apps, puis Solo lui-même, sont re-signées toutes seules avant d'expirer. Voir ci-dessous.
 - **Compte › Identifiants d'app** et **Compte › Certificats** : voir et gérer ce qu'Apple a enregistré sur ton compte. **Compte › Certificats importés** : tes certificats `.p12`.
-- **Journal** (Compte ou Réglages) : tout ce que fait l'app, à partager en cas de problème. Il ne contient ni mot de passe ni jeton.
+- **Journal** (réglages de Solo) : tout ce que fait l'app, à partager en cas de problème. Il ne contient ni mot de passe ni jeton.
 
-## Re-signature automatique
+### Re-signature automatique
 
-Dans **Réglages › Re-signature automatique** :
+Dans **Sideload › Réglages › Re-signature automatique** :
 
 - **Re-signer automatiquement** : activé par défaut.
 - **Quand** : de la veille de l'expiration (par défaut) jusqu'à 6 jours avant.
 
 La re-signature se lance :
 
-1. **à l'ouverture de l'app**, si une app (ou Sideload Local) arrive à échéance ;
+1. **à l'ouverture de l'app**, si une app (ou Solo) arrive à échéance ;
 2. **en arrière-plan**, quand iOS le permet (souvent la nuit, en charge) ;
-3. **à heure fixe avec Raccourcis**, le plus fiable : app Raccourcis › Automatisation › **+** › Heure de la journée (ex. 4 h, tous les jours) › **Exécuter immédiatement** › action **« Re-signer les apps »** de Sideload Local.
+3. **à heure fixe avec Raccourcis**, le plus fiable : app Raccourcis › Automatisation › **+** › Heure de la journée (ex. 4 h, tous les jours) › **Exécuter immédiatement** › action **« Re-signer les apps »** de Solo.
 
-Les apps sont re-signées d'abord, Sideload Local en dernier (iOS ferme l'app pendant sa propre mise à jour). Pour que ça marche sans toi, active **Connexion à la demande** dans LocalDevVPN. Si Apple redemande un code de validation, une notification te prévient : ouvre l'app et re-signe.
+Les apps sont re-signées d'abord, Solo en dernier (iOS ferme l'app pendant sa propre mise à jour). Pour que ça marche sans toi, active **Connexion à la demande** dans LocalDevVPN. Si Apple redemande un code de validation, une notification te prévient : ouvre l'app et re-signe.
 
-## Limites d'un compte Apple gratuit
+### Limites d'un compte Apple gratuit
 
-| Limite | Ce que fait Sideload Local |
+| Limite | Ce que fait Solo |
 |---|---|
 | 3 apps installées à la fois | Message clair si l'iPhone refuse une 4e app. |
 | 10 identifiants d'app créés par période de 7 jours | Quand il n'en reste plus, propose d'installer l'app sous un identifiant déjà créé. Supprimer un identifiant ne rend **pas** la place tout de suite. |
 | 2 certificats | Demande lequel révoquer s'il faut en créer un nouveau. Révoquer un certificat empêche de s'ouvrir les apps signées avec lui (par exemple via Sideloadly). |
 | Profils valables 7 jours | Bouton Re-signer, sans ordinateur. Ou importe un certificat payant (profil d'un an). |
 
+## GPS
+
+- **Changer la position** : garde le doigt sur la carte, cherche un lieu ou colle des coordonnées, puis **Démarrer**. **Arrêter** rend sa vraie position à l'iPhone.
+- **Trajets** : à pied, à vélo ou en voiture, avec plusieurs étapes, en boucle ou en aller-retour. Import et export **GPX**.
+- **Joystick**, favoris, positions récentes, et Siri : « Va à Maison avec Solo », « Arrête la simulation avec Solo ».
+- Solo doit rester ouvert ou en arrière-plan : si l'app est fermée, iOS rétablit la vraie position. La re-signature automatique de Solo lui-même attend donc la fin de la simulation.
+- **Tu viens de GPS Local ?** GPS › Réglages › **Reprendre mes lieux de GPS Local**, puis supprime l'ancienne app : ça libère une place sur les 3.
+
+## Outils
+
+Ils marchent partout, sans LocalDevVPN ni fichier d'appairage.
+
+| | |
+|---|---|
+| **Codes QR** | Lire un code avec l'appareil photo ou dans une photo ; créer un QR code (texte, lien, Wi‑Fi). |
+| **Codes 2FA** | Codes temporaires (TOTP) des sites, derrière Face ID. Gardés dans le trousseau de cet iPhone **uniquement** : garde les codes de secours de tes sites. |
+| **Photos** | Retirer le lieu et les détails de prise de vue, changer le format (JPEG, HEIC, PNG) ou la taille, réunir des photos en PDF. |
+| **Réseau** | Wi‑Fi ou données mobiles, adresses de l'iPhone, temps de réponse d'un serveur. |
+| **iPhone** | Batterie, température, stockage, modèle, temps depuis le démarrage. |
+| **Texte** | Compter, transformer, trier, Base64, liens, JSON, SHA‑256, mots de passe au hasard. |
+
 ## Confidentialité
 
+- Les outils travaillent **sur l'iPhone** : photos, codes et textes ne sont envoyés nulle part.
 - Le mot de passe de ton identifiant Apple est envoyé **uniquement à Apple** et gardé dans le **trousseau de l'iPhone** (jamais dans un fichier, jamais dans l'IPA).
 - Un certificat importé (`.p12` et profil) reste dans l'app, protégé par iOS ; son mot de passe va dans le trousseau. Il n'est envoyé nulle part.
-- Le serveur **anisette** (par défaut `https://ani.iloader.app`, modifiable dans Réglages) fournit les identifiants de « machine » qu'Apple demande à la connexion. Il ne reçoit jamais ton mot de passe.
+- Le serveur **anisette** (par défaut `https://ani.iloader.app`, modifiable dans Sideload › Réglages) fournit les identifiants de « machine » qu'Apple demande à la connexion. Il ne reçoit jamais ton mot de passe.
 - `GPSLocal-iPhone.plist` contient une clé privée d'appairage : ne le partage avec personne.
 
 ## Problèmes fréquents
@@ -76,11 +104,11 @@ Les apps sont re-signées d'abord, Sideload Local en dernier (iOS ferme l'app pe
 |---|---|
 | `Vérification de l'appairage …` | L'iPhone ne fait plus confiance au fichier d'appairage (réinitialisation, mise à jour, autre ordinateur). Branche l'iPhone au Mac/PC, touche **Se fier**, refais `GPSLocal-iPhone.plist` avec `gpslocal-pair` et réimporte-le. |
 | `Wi‑Fi requis` / « Connexion impossible » | LocalDevVPN ne marche qu'en Wi‑Fi : connecte l'iPhone à un réseau Wi‑Fi. Les installations demandées en 4G partent toutes seules au retour du Wi‑Fi. |
-| `Tunnel Remote Pairing … délai dépassé` | LocalDevVPN n'est pas connecté, ou l'IP dans Réglages n'est pas `10.7.0.1`. |
+| `Tunnel Remote Pairing … délai dépassé` | LocalDevVPN n'est pas connecté, ou l'IP dans les réglages de Solo n'est pas `10.7.0.1`. |
 | `-22406` / mot de passe refusé | Vérifie le mot de passe. Depuis la version 1.1, l'e-mail est automatiquement mis en minuscules (une majuscule faisait refuser le mot de passe). |
-| `anisette` / `provision` | Le serveur anisette est bloqué (DNS chiffré, bloqueur, contrôle parental). Essaie un autre serveur dans Réglages, par exemple `https://ani.sidestore.io`. |
+| `anisette` / `provision` | Le serveur anisette est bloqué (DNS chiffré, bloqueur, contrôle parental). Essaie un autre serveur dans Sideload › Réglages, par exemple `https://ani.sidestore.io`. |
 | `503 Service Temporarily Unavailable` (gsa.apple.com) | Les serveurs d'Apple refusent momentanément. Depuis la 1.7, l'app réessaie toute seule (jusqu'à ~30 s) ; si ça persiste, réessaie quelques minutes plus tard. |
-| `PermissionDenied` | Réglages › Confidentialité et sécurité › Réseau local : autorise Sideload Local. |
+| `PermissionDenied` | Réglages › Confidentialité et sécurité › Réseau local : autorise Solo. |
 | `Certificat .p12 : mot de passe incorrect` | Retape le mot de passe choisi à l'export du `.p12`. |
 | `ce .p12 ne correspond pas au profil` | Le profil a été créé pour un autre certificat : télécharge le profil qui inclut ce certificat. |
 | `cet iPhone (…) n'est pas dans le profil` | Ajoute l'UDID de l'iPhone sur le compte développeur, télécharge à nouveau le profil et réimporte le certificat. |
@@ -94,15 +122,33 @@ rustup target add aarch64-apple-ios
 ./build.sh
 ```
 
-L'IPA non signée sort dans `build/SideloadLocal.ipa`.
+L'IPA non signée sort dans `build/SideloadLocal.ipa` (le nom du fichier et l'identifiant `local.sideloadlocal.app` n'ont pas changé, pour que Solo s'installe par-dessus Sideload Local).
+
+Tests, sans iPhone ni simulateur :
+
+```sh
+swift test                              # codes 2FA, QR, texte, trajets
+cd core && cargo test --release --lib   # moteur
+```
 
 Structure :
 
 - `core/` : le cœur en Rust (connexion Apple, signature, tunnel Remote Pairing, installation), exposé à l'app par une interface C (`core/include/sideload_core.h`). `sl-test` est une version en ligne de commande pour Mac (`cargo run --release --features cli --bin sl-test -- account|revoke|apps|install …`).
-- `SideloadLocal/` : l'app SwiftUI.
+- `SideloadLocal/` : l'app SwiftUI. `Solo/` (accueil), `GPS/`, `Tools/` (les outils), `Logic/` (logique sans interface, testée dans `Tests/`) ; le reste est le module Sideload et les réglages.
 - `Vendor/isideload/` : [isideload](https://github.com/nab138/isideload) (MIT), avec une connexion anisette plus robuste.
 
 ## Nouveautés
+
+### 3.0.0
+
+**Sideload Local devient Solo** : une seule app, avec un accueil pour choisir ce que tu veux ouvrir. Nouveau nom, nouvelle icône ; tes apps, comptes et réglages sont gardés.
+
+- **GPS intégré** : tout GPS Local est dans Solo, avec le même fichier d'appairage. GPS › Réglages › **Reprendre mes lieux de GPS Local** copie tes favoris et tes positions récentes depuis l'ancienne app.
+- **Six nouveaux outils** : codes QR, codes 2FA, photos (sans le lieu, autre format, PDF), réseau, état de l'iPhone, texte et mots de passe.
+- **Accueil** : l'état de tes apps et de la position simulée, visible tout de suite. Tu peux choisir de démarrer directement sur un outil (réglages de Solo › Ouvrir au lancement).
+- **Réglages réunis** : appairage, connexion, apparence, mises à jour et sauvegarde sont en haut à droite de l'accueil.
+- **Siri et Raccourcis** : « Ouvre GPS avec Solo », « Va à Maison avec Solo », « Arrête la simulation avec Solo ».
+- **Correction** : Solo ne se re-signe plus tout seul pendant une position simulée, ce qui l'aurait arrêtée.
 
 ### 2.0.2
 
@@ -265,4 +311,4 @@ Structure :
 
 MIT. Voir [LICENSE](LICENSE). isideload est sous licence MIT ([Vendor/isideload/LICENSE](Vendor/isideload/LICENSE)).
 
-Sideload Local n'est ni affilié à Apple ni approuvé par Apple.
+Solo n'est ni affilié à Apple ni approuvé par Apple.

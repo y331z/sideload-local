@@ -7,7 +7,7 @@ extension UTType {
 }
 
 @main
-struct SideloadLocalApp: App {
+struct SoloApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @StateObject private var model = AppModel.shared
     @Environment(\.scenePhase) private var scenePhase
@@ -21,13 +21,7 @@ struct SideloadLocalApp: App {
 
     var body: some Scene {
         WindowGroup {
-            TabView(selection: $model.tab) {
-                AppsView().tabItem { Label("Apps", systemImage: "square.stack.3d.up") }.tag(0)
-                StoreView().tabItem { Label("Store", systemImage: "bag") }.tag(3)
-                    .badge(model.appsWithUpdates.count)
-                AccountView().tabItem { Label("Compte", systemImage: "person.crop.circle") }.tag(1)
-                SettingsView().tabItem { Label("Réglages", systemImage: "gearshape") }.tag(2)
-            }
+            SoloRoot()
             .environmentObject(model)
             .tint((AccentChoice(rawValue: accent) ?? .violet).color)
             .preferredColorScheme(theme == "light" ? .light : theme == "dark" ? .dark : nil)
@@ -37,11 +31,15 @@ struct SideloadLocalApp: App {
             .modifier(ToolMessageAlert(model: model))
             .sheet(item: $model.linkFlow) { flow in LinkFlowView(flow: flow).environmentObject(model) }
             .sheet(item: $model.limitPrompt) { prompt in LimitPromptView(prompt: prompt).environmentObject(model) }
-            .alert("Sideload Local", isPresented: Binding(get: { model.linkMessage != nil && model.prompt == nil },
+            .alert("Solo", isPresented: Binding(get: { model.linkMessage != nil && model.prompt == nil },
                                                           set: { if !$0 { model.linkMessage = nil } })) {
                 Button("OK") { model.linkMessage = nil }
             } message: { Text(model.linkMessage ?? "") }
-            .onOpenURL { url in if url.pathExtension.lowercased() == "ipa" { model.importIPA(url) } }
+            .onOpenURL { url in
+                guard url.pathExtension.lowercased() == "ipa" else { return }
+                SoloModel.shared.open(.tool(.sideload))
+                model.importIPA(url)
+            }
             .sheet(item: $model.prompt) { prompt in PromptView(prompt: prompt) }
             .sheet(item: $model.signedExport) { export in SignedExportView(export: export) }
             .alert("Cette app est déjà dans tes apps", isPresented: Binding(get: { model.duplicate != nil && model.prompt == nil },
@@ -65,11 +63,14 @@ struct SideloadLocalApp: App {
                 }
                 Button("Plus tard", role: .cancel) { model.updateAlert = nil }
             } message: { update in
-                Text("Sideload Local \(update.version) est disponible (tu as la \(AppModel.currentVersion)).")
+                Text("Solo \(update.version) est disponible (tu as la \(AppModel.currentVersion)).")
             }
             .onChange(of: scenePhase) { _, phase in
+                if phase != .inactive { GPSModel.shared.appMoved(toForeground: phase == .active) }
                 switch phase {
                 case .active: Task {
+                    // La simulation d'abord : elle se reconnecte tout de suite si le tunnel a sauté.
+                    await GPSModel.shared.refreshNow()
                     await model.scanIPAs()
                     await model.checkForUpdate()
                     await model.processWiFiQueue(refresh: false)
@@ -91,7 +92,7 @@ struct ToolMessageAlert: ViewModifier {
 
     func body(content: Content) -> some View {
         content.background {
-            Color.clear.alert("Sideload Local", isPresented: Binding(get: { model.toolMessage != nil }, set: { if !$0 { model.toolMessage = nil } })) {
+            Color.clear.alert("Solo", isPresented: Binding(get: { model.toolMessage != nil }, set: { if !$0 { model.toolMessage = nil } })) {
                 Button("OK") { model.toolMessage = nil }
             } message: { Text(model.toolMessage ?? "") }
         }
@@ -104,7 +105,7 @@ struct ToolMessageAlert: ViewModifier {
 /// (ex. tous les jours à 4 h, exécuter immédiatement).
 struct RefreshAppsIntent: AppIntent {
     static var title: LocalizedStringResource = "Re-signer les apps"
-    static var description = IntentDescription("Re-signe les apps qui expirent bientôt, puis Sideload Local lui-même. LocalDevVPN doit être connecté.")
+    static var description = IntentDescription("Re-signe les apps qui expirent bientôt, puis Solo lui-même. LocalDevVPN doit être connecté.")
     static var openAppWhenRun = true
 
     @MainActor
@@ -115,12 +116,24 @@ struct RefreshAppsIntent: AppIntent {
     }
 }
 
-struct SideloadLocalShortcuts: AppShortcutsProvider {
+struct SoloShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
         AppShortcut(intent: RefreshAppsIntent(),
                     phrases: ["Re-signer les apps avec \(.applicationName)"],
                     shortTitle: "Re-signer les apps",
                     systemImageName: "arrow.clockwise")
+        AppShortcut(intent: GoToPlaceIntent(),
+                    phrases: ["Va à \(\.$place) avec \(.applicationName)", "Aller à \(\.$place) avec \(.applicationName)", "Change ma position avec \(.applicationName)"],
+                    shortTitle: "Aller à un favori",
+                    systemImageName: "mappin.and.ellipse")
+        AppShortcut(intent: StopSimulationIntent(),
+                    phrases: ["Arrête la simulation avec \(.applicationName)"],
+                    shortTitle: "Arrêter la simulation",
+                    systemImageName: "location.slash")
+        AppShortcut(intent: OpenToolIntent(),
+                    phrases: ["Ouvre \(\.$tool) avec \(.applicationName)", "Ouvre \(\.$tool) dans \(.applicationName)"],
+                    shortTitle: "Ouvrir un outil",
+                    systemImageName: "square.grid.2x2")
     }
 }
 
@@ -149,8 +162,10 @@ struct AppsView: View {
             List {
                 if !model.hasPairing {
                     Section {
-                        Label("Ajoute le fichier d'appairage dans Réglages pour commencer.", systemImage: "exclamationmark.triangle")
-                            .foregroundStyle(.orange)
+                        Button { SoloModel.shared.open(.settings) } label: {
+                            Label("Ajoute le fichier d'appairage pour commencer.", systemImage: "exclamationmark.triangle")
+                        }
+                        .foregroundStyle(.orange)
                     }
                 }
                 UpdateBanner()
@@ -185,18 +200,18 @@ struct AppsView: View {
                 } header: {
                     Text("Mes apps")
                 } footer: { InfoNote {
-                    Text("Apps avec l'identifiant Apple gratuit sur l'iPhone : \(model.freeAppsInstalled)/3 (Sideload Local compris), à re-signer tous les 7 jours. Avec un certificat importé : pas de limite, selon son profil. LocalDevVPN doit être connecté. Touche une app pour l'installer, la re-signer, voir ses versions, sa source et sa signature. Glisse vers la gauche pour la retirer de la liste.")
+                    Text("Apps avec l'identifiant Apple gratuit sur l'iPhone : \(model.freeAppsInstalled)/3 (Solo compris), à re-signer tous les 7 jours. Avec un certificat importé : pas de limite, selon son profil. LocalDevVPN doit être connecté. Touche une app pour l'installer, la re-signer, voir ses versions, sa source et sa signature. Glisse vers la gauche pour la retirer de la liste.")
                 } }
                 FoundIPAsSection(open: open)
                 DeviceAppsSection()
-                Section("Sideload Local") {
+                Section("Solo") {
                     Button {
                         Task { await model.refreshSelf() }
                     } label: {
                         HStack(spacing: 12) {
                         AppIconView(url: Bundle.main.url(forResource: "AppIcon60x60@2x", withExtension: "png"))
                         VStack(alignment: .leading) {
-                            Text("Re-signer Sideload Local")
+                            Text("Re-signer Solo")
                             if let date = model.selfExpiresAt {
                                 Text("Expire \(date.formatted(.relative(presentation: .named)))").font(.caption).foregroundStyle(.secondary)
                             }
@@ -206,7 +221,8 @@ struct AppsView: View {
                     .disabled(model.isBusy)
                 }
             }
-            .navigationTitle("Sideload Local")
+            .navigationTitle("Sideload")
+            .homeButton()
             .refreshable {
                 await model.scanIPAs()
                 await model.detectInstalledApps(manual: true)
@@ -273,7 +289,7 @@ struct FoundIPAsSection: View {
                 if model.scanningIPAs { ProgressView().controlSize(.small) }
             }
         } footer: { InfoNote {
-            Text("Range tes .ipa dans Fichiers › Sur mon iPhone › Sideload Local, ou ajoute un dossier (Téléchargements…). « Installer » ajoute l'app à Mes apps et l'installe. « Signer » crée une IPA signée dans Fichiers › Sur mon iPhone › Sideload Local › Signées, sans l'installer.")
+            Text("Range tes .ipa dans Fichiers › Sur mon iPhone › Solo, ou ajoute un dossier (Téléchargements…). « Installer » ajoute l'app à Mes apps et l'installe. « Signer » crée une IPA signée dans Fichiers › Sur mon iPhone › Solo › Signées, sans l'installer.")
         } }
     }
 }
@@ -465,7 +481,7 @@ struct SignedExportView: View {
             VStack(spacing: 18) {
                 Image(systemName: "checkmark.seal.fill").font(.system(size: 56)).foregroundStyle(.green)
                 Text("« \(export.name) » est signée").font(.title3.bold()).multilineTextAlignment(.center)
-                Text("Elle est dans Fichiers › Sur mon iPhone › Sideload Local › Signées › \(export.url.lastPathComponent)")
+                Text("Elle est dans Fichiers › Sur mon iPhone › Solo › Signées › \(export.url.lastPathComponent)")
                     .font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
                 ShareLink(item: export.url) {
                     Label("Partager l'IPA signée", systemImage: "square.and.arrow.up").frame(maxWidth: .infinity)
@@ -547,6 +563,7 @@ struct AccountView: View {
                 }
             }
             .navigationTitle("Compte")
+            .homeButton()
         }
     }
 }
@@ -609,7 +626,7 @@ struct ImportedCertificatesView: View {
         }
         .navigationTitle("Certificats importés")
         .sheet(isPresented: $adding) { ImportCertificateView() }
-        .confirmationDialog("Supprimer ce certificat de Sideload Local ?", isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } }),
+        .confirmationDialog("Supprimer ce certificat de Solo ?", isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } }),
                             titleVisibility: .visible, presenting: pending) { cert in
             Button("Supprimer « \(cert.title) »", role: .destructive) { model.removeCertificate(cert) }
         } message: { _ in
@@ -742,51 +759,14 @@ struct LoginForm: View {
     }
 }
 
-// MARK: - Réglages
+// MARK: - Réglages du module Sideload
 
-struct SettingsView: View {
+struct SideloadSettingsView: View {
     @EnvironmentObject private var model: AppModel
-    @State private var importing = false
 
     var body: some View {
         NavigationStack {
             Form {
-                Section {
-                    if OnDevicePairing.isSupported {
-                        NavigationLink("Créer le fichier sur cet iPhone") {
-                            OnDevicePairingView(name: "Sideload Local", replacing: model.hasPairing) { try model.savePairing($0) }
-                        }
-                    }
-                    Button(model.hasPairing ? "Remplacer GPSLocal-iPhone.plist" : "Importer GPSLocal-iPhone.plist") { importing = true }
-                } header: {
-                    Text("Appairage")
-                } footer: { InfoNote {
-                    Text("Le même fichier que GPS Local. Il se crée sur cet iPhone (iOS 27 ou plus), ou avec gpslocal-pair sur un Mac ou un PC.")
-                } }
-                Section {
-                    NavigationLink { ConnectionView() } label: {
-                        LabeledContent {
-                            ConnectionBadge()
-                        } label: { Label("État de la connexion", systemImage: "wifi") }
-                    }
-                    LabeledContent("IP (tunnel)") {
-                        TextField("10.7.0.1", text: $model.deviceIP)
-                            .keyboardType(.numbersAndPunctuation)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                            .multilineTextAlignment(.trailing)
-                    }
-                    LabeledContent("Serveur anisette") {
-                        TextField("https://ani.iloader.app", text: $model.anisetteURL)
-                            .keyboardType(.URL)
-                            .textInputAutocapitalization(.never)
-                            .multilineTextAlignment(.trailing)
-                    }
-                } header: {
-                    Text("Connexion")
-                } footer: { InfoNote {
-                    Text("Le serveur anisette fournit les identifiants de « machine » demandés par Apple à la connexion ; il ne reçoit jamais ton mot de passe. Changement pris en compte en quittant cet onglet.")
-                } }
                 Section {
                     Toggle("Re-signer automatiquement", isOn: $model.autoRefresh)
                         .onChange(of: model.autoRefresh) { _, on in if on { model.requestNotifications() } }
@@ -806,26 +786,23 @@ struct SettingsView: View {
                 } header: {
                     Text("Re-signature automatique")
                 } footer: { InfoNote {
-                    Text("Les apps (puis Sideload Local lui-même) sont re-signées à l'ouverture de l'app et en arrière-plan quand iOS le permet. Pour une heure fixe : app Raccourcis › Automatisation › Heure de la journée › action « Re-signer les apps » › Exécuter immédiatement. LocalDevVPN doit être connecté (active « Connexion à la demande »). Si Apple demande un code, une notification te prévient.")
+                    Text("Les apps (puis Solo lui-même) sont re-signées à l'ouverture de l'app et en arrière-plan quand iOS le permet. Pour une heure fixe : app Raccourcis › Automatisation › Heure de la journée › action « Re-signer les apps » › Exécuter immédiatement. LocalDevVPN doit être connecté (active « Connexion à la demande »). Si Apple demande un code, une notification te prévient.")
                 } }
                 Section {
-                    NavigationLink { AppearanceView() } label: { Label("Apparence, couleur et icône", systemImage: "paintpalette") }
-                    NavigationLink { LanguageView() } label: {
-                        LabeledContent {
-                            Text(Bundle.main.preferredLocalizations.first == "en" ? "English" : "Français")
-                        } label: { Label("Langue", systemImage: "globe") }
+                    LabeledContent("Serveur anisette") {
+                        TextField("https://ani.iloader.app", text: $model.anisetteURL)
+                            .keyboardType(.URL)
+                            .textInputAutocapitalization(.never)
+                            .multilineTextAlignment(.trailing)
                     }
-                    NavigationLink { AnisetteServersView() } label: {
-                        LabeledContent {
-                            Text(URL(string: model.anisetteURL)?.host ?? model.anisetteURL)
-                        } label: { Label("Serveur anisette", systemImage: "server.rack") }
-                    }
-                }
+                    NavigationLink { AnisetteServersView() } label: { Label("Choisir un serveur", systemImage: "server.rack") }
+                } header: {
+                    Text("Connexion à Apple")
+                } footer: { InfoNote {
+                    Text("Le serveur anisette fournit les identifiants de « machine » demandés par Apple à la connexion ; il ne reçoit jamais ton mot de passe. Changement pris en compte en quittant cet onglet.")
+                } }
                 Section {
-                    NavigationLink { LibraryBackupView() } label: { Label("Sauvegarde", systemImage: "externaldrive") }
-                }
-                Section {
-                    LabeledContent("Sideload Local", value: "Fichiers › Sur mon iPhone")
+                    LabeledContent("Solo", value: "Fichiers › Sur mon iPhone")
                     ForEach(Array(model.ipaFolders.enumerated()), id: \.offset) { _, folder in
                         Label(folder.lastPathComponent, systemImage: "folder")
                     }
@@ -835,6 +812,30 @@ struct SettingsView: View {
                 } footer: { InfoNote {
                     Text("Les .ipa de ces dossiers s'affichent dans l'onglet Apps avec « Installer » et « Signer ». Ajoute un dossier (Téléchargements…) avec le bouton + de l'onglet Apps ; glisse vers la gauche pour en retirer un.")
                 } }
+                Section {
+                    Button { SoloModel.shared.open(.settings) } label: { Label("Réglages de Solo", systemImage: "gearshape") }
+                } footer: {
+                    Text("Appairage, connexion à l'iPhone, apparence, mises à jour et sauvegarde.")
+                }
+            }
+            .navigationTitle("Réglages")
+            .homeButton()
+            .onDisappear { model.saveSettings() }
+        }
+    }
+}
+
+// MARK: - Réglages de Solo
+
+/// Ce qui sert à tous les modules.
+struct SoloSettingsView: View {
+    @EnvironmentObject private var model: AppModel
+    @AppStorage(SoloTool.startKey) private var startTool = ""
+    @State private var importing = false
+
+    var body: some View {
+        NavigationStack {
+            Form {
                 Section {
                     // Comme « Journal » : une ligne avec la flèche à droite, qui ouvre l'écran
                     // Mises à jour (« Rechercher une mise à jour », version installée).
@@ -851,15 +852,59 @@ struct SettingsView: View {
                     }
                 }
                 Section {
-                    NavigationLink("Journal") { JournalView() }
+                    if OnDevicePairing.isSupported {
+                        NavigationLink("Créer le fichier sur cet iPhone") {
+                            OnDevicePairingView(name: "Solo", replacing: model.hasPairing) { try model.savePairing($0) }
+                        }
+                    }
+                    Button(model.hasPairing ? "Remplacer GPSLocal-iPhone.plist" : "Importer GPSLocal-iPhone.plist") { importing = true }
                 } header: {
-                    Text("Diagnostic")
+                    Text("Appairage")
                 } footer: { InfoNote {
-                    Text("Tout ce que fait l'app, étape par étape. En cas de problème, partage-le : il ne contient ni ton mot de passe ni tes jetons.")
+                    Text("Un seul fichier pour le Sideload et le GPS. Il se crée sur cet iPhone (iOS 27 ou plus), ou avec gpslocal-pair sur un Mac ou un PC.")
                 } }
-                CreditsSection(app: "Sideload Local")
+                Section {
+                    NavigationLink { ConnectionView() } label: {
+                        LabeledContent {
+                            ConnectionBadge()
+                        } label: { Label("État de la connexion", systemImage: "wifi") }
+                    }
+                    LabeledContent("IP (tunnel)") {
+                        TextField("10.7.0.1", text: $model.deviceIP)
+                            .keyboardType(.numbersAndPunctuation)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .multilineTextAlignment(.trailing)
+                    }
+                } header: {
+                    Text("Connexion à l'iPhone")
+                } footer: { InfoNote {
+                    Text("Le Sideload et le GPS passent par LocalDevVPN, qui ne marche qu'en Wi‑Fi. Les autres outils n'en ont pas besoin.")
+                } }
+                Section {
+                    Picker(selection: $startTool) {
+                        Text("Accueil").tag("")
+                        ForEach(SoloTool.allCases) { Text($0.title).tag($0.rawValue) }
+                    } label: { Label("Ouvrir au lancement", systemImage: "square.grid.2x2") }
+                    NavigationLink { AppearanceView() } label: { Label("Apparence, couleur et icône", systemImage: "paintpalette") }
+                    NavigationLink { LanguageView() } label: {
+                        LabeledContent {
+                            Text(Bundle.main.preferredLocalizations.first == "en" ? "English" : "Français")
+                        } label: { Label("Langue", systemImage: "globe") }
+                    }
+                } header: {
+                    Text("Personnaliser")
+                }
+                Section {
+                    NavigationLink { LibraryBackupView() } label: { Label("Sauvegarde", systemImage: "externaldrive") }
+                    NavigationLink { JournalView() } label: { Label("Journal", systemImage: "text.alignleft") }
+                } footer: { InfoNote {
+                    Text("Journal : tout ce que fait l'app, étape par étape. En cas de problème, partage-le : il ne contient ni ton mot de passe ni tes jetons.")
+                } }
+                CreditsSection(app: "Solo")
             }
-            .navigationTitle("Réglages")
+            .navigationTitle("Réglages de Solo")
+            .homeButton()
             .navigationDestination(isPresented: $model.showUpdates) { UpdateView() }
             .onDisappear { model.saveSettings() }
             .fileImporter(isPresented: $importing, allowedContentTypes: [.propertyList, .xml, .data, .item]) { result in
@@ -892,10 +937,10 @@ struct UpdateBanner: View {
 
     private func bannerText(_ update: AppUpdate) -> String {
         switch model.updatePhase {
-        case .downloading: return "Téléchargement de Sideload Local \(update.version)…"
-        case .ready: return "Sideload Local \(update.version) est prête : touche pour redémarrer."
-        case .installing: return "Installation de Sideload Local \(update.version)…"
-        default: return "Mise à jour disponible : Sideload Local \(update.version)"
+        case .downloading: return "Téléchargement de Solo \(update.version)…"
+        case .ready: return "Solo \(update.version) est prête : touche pour redémarrer."
+        case .installing: return "Installation de Solo \(update.version)…"
+        default: return "Mise à jour disponible : Solo \(update.version)"
         }
     }
 }
@@ -911,7 +956,7 @@ struct UpdateView: View {
                 HStack(spacing: 14) {
                     AppIconView(url: Bundle.main.url(forResource: "AppIcon60x60@2x", withExtension: "png"), size: 60)
                     VStack(alignment: .leading, spacing: 3) {
-                        Text("Sideload Local").font(.headline)
+                        Text("Solo").font(.headline)
                         Text("Version \(AppModel.currentVersion)").font(.subheadline).foregroundStyle(.secondary)
                     }
                 }
@@ -1006,7 +1051,7 @@ struct UpdateView: View {
         case .installing:
             Text("Ne quitte pas l'app. Elle se fermera toute seule à la fin.")
         default:
-            Text("Les mises à jour viennent des releases GitHub de Sideload Local et s'installent directement sur l'iPhone, sans ordinateur.")
+            Text("Les mises à jour viennent des releases GitHub de Solo et s'installent directement sur l'iPhone, sans ordinateur.")
         }
     }
 }
@@ -1255,7 +1300,7 @@ struct CertificatesView: View {
                     HStack(spacing: 12) {
                         Image(systemName: icon(cert)).font(.title2).frame(width: 32)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(cert.ours ? "Cet iPhone (Sideload Local)" : cert.machine.isEmpty ? "Appareil inconnu" : cert.machine)
+                            Text(cert.ours ? "Cet iPhone (Solo)" : cert.machine.isEmpty ? "Appareil inconnu" : cert.machine)
                             Text(kind(cert)).font(.caption).foregroundStyle(.secondary)
                             if !cert.expires.isEmpty {
                                 Text("Expire le \(cert.expires)").font(.caption).foregroundStyle(.secondary)
@@ -1276,7 +1321,7 @@ struct CertificatesView: View {
             Button("Révoquer « \(cert.ours ? "cet iPhone" : cert.machine) »", role: .destructive) { Task { await model.revoke(cert) } }
         } message: { cert in
             Text(cert.ours
-                 ? "Les apps installées par Sideload Local (dont Sideload Local) cesseront de s'ouvrir jusqu'à leur re-signature. Un nouveau certificat sera créé à la prochaine installation."
+                 ? "Les apps installées par Solo (dont Solo) cesseront de s'ouvrir jusqu'à leur re-signature. Un nouveau certificat sera créé à la prochaine installation."
                  : "Les apps signées avec ce certificat sur « \(cert.machine) » cesseront de s'ouvrir jusqu'à leur réinstallation. Irréversible.")
         }
     }

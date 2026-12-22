@@ -12,7 +12,7 @@ struct Prompt: Identifiable {
     let answer: (String?) -> Void
 }
 
-/// Nouvelle version de Sideload Local publiée sur GitHub.
+/// Nouvelle version de Solo publiée sur GitHub.
 struct AppUpdate: Identifiable, Equatable {
     var id: String { version }
     let version: String
@@ -146,7 +146,7 @@ final class AppModel: ObservableObject {
     }
     /// Résumé de la dernière re-signature automatique.
     @Published var lastAutoSummary = ""
-    /// État de la mise à jour de Sideload Local (écran Mises à jour).
+    /// État de la mise à jour de Solo (écran Mises à jour).
     @Published private(set) var updatePhase: UpdatePhase = .idle
     /// Dernière version trouvée sur GitHub, plus récente que celle installée (bannière verte).
     @Published private(set) var latestKnownUpdate: AppUpdate?
@@ -194,7 +194,7 @@ final class AppModel: ObservableObject {
     @Published var defaultSigner: String = UserDefaults.standard.string(forKey: "signer") ?? "apple" {
         didSet { UserDefaults.standard.set(defaultSigner, forKey: "signer") }
     }
-    /// IPA trouvées dans Fichiers (dossier de Sideload Local et dossiers ajoutés).
+    /// IPA trouvées dans Fichiers (dossier de Solo et dossiers ajoutés).
     @Published private(set) var foundIPAs: [FoundIPA] = []
     @Published private(set) var scanningIPAs = false
     @Published private(set) var ipaFolders: [URL] = FoundIPAStore.folders()
@@ -242,7 +242,7 @@ final class AppModel: ObservableObject {
     init() {
         sl_log_init(Self.journalURL.path)
         let info = Bundle.main.infoDictionary
-        append("Sideload Local \(info?["CFBundleShortVersionString"] ?? "?") (\(info?["CFBundleIdentifier"] ?? "?")), iOS \(UIDevice.current.systemVersion)")
+        append("Solo \(info?["CFBundleShortVersionString"] ?? "?") (\(info?["CFBundleIdentifier"] ?? "?")), iOS \(UIDevice.current.systemVersion)")
         SourceStore.installBuiltin()
         loadMissingIcons()
         publishWidget()
@@ -251,7 +251,7 @@ final class AppModel: ObservableObject {
         let pending = UserDefaults.standard.string(forKey: "pendingSelfUpdate")
         if let pending {
             UserDefaults.standard.removeObject(forKey: "pendingSelfUpdate")
-            append(now != pending ? "Sideload Local mis à jour : \(pending) → \(now)." : "Sideload Local réinstallé (\(now)).")
+            append(now != pending ? "Solo mis à jour : \(pending) → \(now)." : "Solo réinstallé (\(now)).")
         }
         // Notes de version : au premier lancement d'une version plus récente que la précédente.
         if let previous = UserDefaults.standard.string(forKey: "lastSeenVersion") ?? pending,
@@ -400,15 +400,16 @@ final class AppModel: ObservableObject {
     private func pairingChanged(_ message: String) {
         UserDefaults.standard.removeObject(forKey: "rpPort")
         hasPairing = true
+        GPSModel.shared.pairingChanged()
         append(message)
     }
 
     func importIPA(_ url: URL, install: Bool = false) {
         do {
             var app = try FoundIPAStore.withAccess(to: url) { try LibraryStore.importIPA(url) }
-            // Une nouvelle version de Sideload Local : mise à jour sur place, pas une app de plus.
+            // Une nouvelle version de Solo : mise à jour sur place, pas une app de plus.
             if isSelf(app) {
-                append("IPA de Sideload Local : mise à jour sous l'identifiant actuel (\(selfBaseID)).")
+                append("IPA de Solo : mise à jour sous l'identifiant actuel (\(selfBaseID)).")
                 Task { await updateSelf(from: app) }
                 return
             }
@@ -662,29 +663,29 @@ final class AppModel: ObservableObject {
     // MARK: - Installation
 
     /// Signe et installe (ou re-signe) une app de la bibliothèque.
-    /// Identifiant (sans le suffixe d'équipe) sous lequel Sideload Local est installé.
+    /// Identifiant (sans le suffixe d'équipe) sous lequel Solo est installé.
     var selfBaseID: String { Self.baseBundleID(Bundle.main.bundleIdentifier ?? "") }
 
-    /// Vrai si cette IPA est Sideload Local lui-même (version d'origine ou déjà installée).
+    /// Vrai si cette IPA est Solo lui-même (version d'origine ou déjà installée).
     func isSelf(_ app: SideloadedApp) -> Bool {
         let original = Bundle.main.object(forInfoDictionaryKey: "SLBaseBundleIdentifier") as? String
         let ids = [app.sourceBundleID, app.bundleID.map(Self.baseBundleID)].compactMap { $0 }
         return ids.contains { $0 == selfBaseID || $0 == original }
     }
 
-    /// Installe une nouvelle IPA de Sideload Local par-dessus l'app actuelle, sous le
+    /// Installe une nouvelle IPA de Solo par-dessus l'app actuelle, sous le
     /// même identifiant : pas de deuxième copie, pas de nouvel identifiant consommé.
     /// iOS ferme l'app à la fin de l'installation : c'est normal.
     @discardableResult
     func updateSelf(from app: SideloadedApp) async -> Bool {
         let current = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
-        if isBusy { append("Une installation est en cours : rajoute l'IPA de Sideload Local quand elle est finie.") }
+        if isBusy { append("Une installation est en cours : rajoute l'IPA de Solo quand elle est finie.") }
         let cert = selfCertificate
         let ok = await run(UUID(), needsAccount: cert == nil) {
             guard await WiFi.isConnected else { throw EngineError(message: WiFi.required) }
             let dir = try await self.engine.prepareApp(app.ipaURL, bundleID: self.selfBaseID)
             UserDefaults.standard.set(current, forKey: "pendingSelfUpdate")
-            self.append("Mise à jour de Sideload Local… (l'app va se fermer)")
+            self.append("Mise à jour de Solo… (l'app va se fermer)")
             if let cert {
                 _ = try await self.signCustom(dir, cert: cert, keep: Bundle.main.bundleIdentifier)
             } else {
@@ -700,7 +701,7 @@ final class AppModel: ObservableObject {
         return ok
     }
 
-    /// Certificat importé utilisable pour Sideload Local lui-même : celui par défaut,
+    /// Certificat importé utilisable pour Solo lui-même : celui par défaut,
     /// s'il permet de garder l'identifiant actuel (sinon l'identifiant Apple).
     private var selfCertificate: ImportedCertificate? {
         guard let cert = defaultCertificate, !cert.isExpired, cert.accepts(Bundle.main.bundleIdentifier ?? "") else { return nil }
@@ -765,12 +766,12 @@ final class AppModel: ObservableObject {
         append("« \(app.name) » n'attend plus le Wi‑Fi.")
     }
 
-    /// Apps installées avec un identifiant Apple gratuit (Sideload Local compris) : 3 au maximum.
+    /// Apps installées avec un identifiant Apple gratuit (Solo compris) : 3 au maximum.
     var freeAppsInstalled: Int {
         apps.filter { $0.isInstalled && certificate(for: $0) == nil && !isSelf($0) }.count + (selfCertificate == nil ? 1 : 0)
     }
 
-    /// Retire une app de l'iPhone (son IPA reste dans Sideload Local pour la réinstaller).
+    /// Retire une app de l'iPhone (son IPA reste dans Solo pour la réinstaller).
     @discardableResult
     func removeFromDevice(_ app: SideloadedApp) async -> Bool {
         guard let bundleID = app.bundleID else { return false }
@@ -845,7 +846,7 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// « Signer » : crée une IPA signée dans Fichiers › Sur mon iPhone › Sideload Local › Signées,
+    /// « Signer » : crée une IPA signée dans Fichiers › Sur mon iPhone › Solo › Signées,
     /// sans l'installer.
     func exportSigned(_ app: SideloadedApp) async {
         guard app.hasIPA else { append("« \(app.name) » n'a pas d'IPA à signer."); return }
@@ -876,7 +877,7 @@ final class AppModel: ObservableObject {
 
     // MARK: - IPA présentes sur l'iPhone
 
-    /// Cherche les .ipa dans Fichiers › Sur mon iPhone › Sideload Local et les dossiers ajoutés.
+    /// Cherche les .ipa dans Fichiers › Sur mon iPhone › Solo et les dossiers ajoutés.
     func scanIPAs() async {
         guard !scanningIPAs else { return }
         scanningIPAs = true
@@ -1010,12 +1011,12 @@ final class AppModel: ObservableObject {
             }
         }
         if ok {
-            append("IPA signée : Fichiers › Sur mon iPhone › Sideload Local › Signées › \(dest.lastPathComponent)")
+            append("IPA signée : Fichiers › Sur mon iPhone › Solo › Signées › \(dest.lastPathComponent)")
             signedExport = SignedExport(url: dest, name: name)
         }
     }
 
-    /// Re-signe Sideload Local lui-même pour 7 jours de plus. iOS ferme l'app à la fin.
+    /// Re-signe Solo lui-même pour 7 jours de plus. iOS ferme l'app à la fin.
     @discardableResult
     func refreshSelf() async -> Bool {
         let cert = selfCertificate
@@ -1030,7 +1031,7 @@ final class AppModel: ObservableObject {
             let original = Bundle.main.object(forInfoDictionaryKey: "SLBaseBundleIdentifier") as? String
             let wanted = base != current ? base : (original ?? current)
             let copy = try await self.engine.prepareApp(Bundle.main.bundleURL, bundleID: wanted)
-            self.append("Re-signature de Sideload Local (\(wanted))… (l'app va se fermer)")
+            self.append("Re-signature de Solo (\(wanted))… (l'app va se fermer)")
             if let cert {
                 _ = try await self.signCustom(copy, cert: cert, keep: current)
             } else {
@@ -1039,7 +1040,7 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// Date d'expiration du profil de Sideload Local (lue dans embedded.mobileprovision).
+    /// Date d'expiration du profil de Solo (lue dans embedded.mobileprovision).
     var selfExpiresAt: Date? { Self.provisioningExpiry }
 
     private static let provisioningExpiry: Date? = {
@@ -1166,7 +1167,7 @@ final class AppModel: ObservableObject {
             return
         }
         if text.contains("PermissionDenied") || text.contains("not permitted") {
-            append("→ Autorise Sideload Local dans Réglages › Confidentialité et sécurité › Réseau local.")
+            append("→ Autorise Solo dans Réglages › Confidentialité et sécurité › Réseau local.")
         } else if text.contains("Tunnel Remote Pairing") {
             append("→ Vérifie que LocalDevVPN est connecté (adresse 10.7.0.1) ; s'il l'est, coupe-le et rallume-le, puis réessaie.")
         } else if text.contains("0xe8008015") || text.contains("valid provisioning profile") {
@@ -1174,10 +1175,10 @@ final class AppModel: ObservableObject {
         } else if text.contains("anisette") || (text.contains("provision") && !text.contains("profile")) {
             append("→ Le serveur anisette est injoignable : un profil DNS, un bloqueur ou un contrôle parental le bloque peut-être. Essaie un autre serveur dans Réglages (ex. https://ani.sidestore.io) ou désactive le filtre.")
         } else if text.contains("503") || text.contains("502") || text.contains("504") || text.contains("Service Temporarily Unavailable") {
-            append("→ Les serveurs d'Apple sont momentanément indisponibles (erreur 503). Sideload Local a déjà réessayé plusieurs fois : réessaie dans quelques minutes.")
+            append("→ Les serveurs d'Apple sont momentanément indisponibles (erreur 503). Solo a déjà réessayé plusieurs fois : réessaie dans quelques minutes.")
             loggedIn = false
         } else if text.contains("Vérification de l'appairage") {
-            append("→ L'iPhone ne fait plus confiance à ce fichier d'appairage (réinitialisation, mise à jour, autre ordinateur). Recrée-le : Réglages › Créer le fichier sur cet iPhone (iOS 27 ou plus), ou avec gpslocal-pair sur un Mac ou un PC.")
+            append("→ L'iPhone ne fait plus confiance à ce fichier d'appairage (réinitialisation, mise à jour, autre ordinateur). Recrée-le : Réglages de Solo › Créer le fichier sur cet iPhone (iOS 27 ou plus), ou avec gpslocal-pair sur un Mac ou un PC.")
         } else if text.contains("-20970") || text.contains("-22406") {
             append("→ Apple refuse l'identifiant ou le mot de passe. Vérifie le mot de passe (pas un mot de passe d'app) et l'adresse e-mail complète.")
             loggedIn = false
@@ -1187,7 +1188,7 @@ final class AppModel: ObservableObject {
         } else if text.contains("maximum number of installed apps") {
             append("→ Compte gratuit : 3 apps installées au maximum sur l'iPhone. Supprime de l'écran d'accueil une app installée avec ce compte, puis réessaie.")
         } else if text.contains("identifiant d'app disponible") {
-            append("→ Supprime une app de Sideload Local dont tu n'as plus besoin et réinstalle à la place, ou attends la date indiquée.")
+            append("→ Supprime une app de Solo dont tu n'as plus besoin et réinstalle à la place, ou attends la date indiquée.")
         } else if text.contains("Session développeur") {
             loggedIn = false // la session a peut-être expiré : nouvelle connexion au prochain essai
         }
@@ -1237,9 +1238,9 @@ final class AppModel: ObservableObject {
             // En arrière-plan personne ne peut répondre : on annule et on prévient.
             if UIApplication.shared.applicationState == .background {
                 self.append("Question \(kind) en arrière-plan : annulée")
-                Self.notify("Sideload Local a besoin de toi",
-                            kind == .twoFactor ? "Apple demande un code de validation : ouvre Sideload Local et re-signe tes apps."
-                                               : "Ouvre Sideload Local pour terminer la re-signature.")
+                Self.notify("Solo a besoin de toi",
+                            kind == .twoFactor ? "Apple demande un code de validation : ouvre Solo et re-signe tes apps."
+                                               : "Ouvre Solo pour terminer la re-signature.")
                 answer = nil
                 semaphore.signal()
                 return
@@ -1265,18 +1266,18 @@ final class AppModel: ObservableObject {
     func refreshDate(_ expires: Date) -> Date { expires.addingTimeInterval(-Double(refreshDaysBefore) * 86_400) }
 
     var appsToRefresh: [SideloadedApp] {
-        // Sideload Local lui-même est re-signé à part, en dernier.
+        // Solo lui-même est re-signé à part, en dernier.
         apps.filter { app in !isSelf(app) && app.hasIPA && (app.expiresAt.map { refreshDate($0) <= Date() } ?? false) }
     }
 
     var selfNeedsRefresh: Bool { selfExpiresAt.map { refreshDate($0) <= Date() } ?? false }
 
-    /// Prochaine re-signature prévue (apps installées et Sideload Local).
+    /// Prochaine re-signature prévue (apps installées et Solo).
     var nextAutoRefresh: Date? {
         ([selfExpiresAt] + apps.filter(\.hasIPA).map(\.expiresAt)).compactMap { $0 }.map(refreshDate).min()
     }
 
-    /// Re-signe ce qui expire bientôt, puis Sideload Local lui-même en dernier
+    /// Re-signe ce qui expire bientôt, puis Solo lui-même en dernier
     /// (iOS ferme l'app pendant sa propre mise à jour). Vrai si tout a réussi.
     @discardableResult
     func autoRefreshNow(_ trigger: Trigger) async -> Bool {
@@ -1291,7 +1292,8 @@ final class AppModel: ObservableObject {
             return false
         }
         let due = appsToRefresh
-        let selfDue = selfNeedsRefresh
+        // Re-signer Solo ferme l'app, donc arrête la position simulée : jamais tout seul pendant une simulation.
+        let selfDue = selfNeedsRefresh && !((trigger == .open || trigger == .background) && GPSModel.shared.isActive)
         // LocalDevVPN ne marche qu'en Wi‑Fi : sans Wi‑Fi, on attend, sans erreur ni notification.
         if (!due.isEmpty || selfDue), !WiFi.isConnected {
             lastAutoSummary = String(localized: "En attente du Wi‑Fi : la re-signature se fera dès que l'iPhone sera en Wi‑Fi.")
@@ -1309,7 +1311,7 @@ final class AppModel: ObservableObject {
         lastAutoAttempt = Date()
         autoRunning = true
         defer { autoRunning = false; scheduleBackgroundRefresh() }
-        append("Re-signature automatique (\(trigger.rawValue)) : \(due.count) app(s)\(selfDue ? " + Sideload Local" : "")")
+        append("Re-signature automatique (\(trigger.rawValue)) : \(due.count) app(s)\(selfDue ? " + Solo" : "")")
 
         var done: [String] = []
         for app in due {
@@ -1323,12 +1325,12 @@ final class AppModel: ObservableObject {
         lastAutoSummary = done.isEmpty ? "" : "Re-signée(s) : \(done.joined(separator: ", "))."
         if selfDue {
             if UIApplication.shared.applicationState != .active {
-                Self.notify("Sideload Local re-signé", (lastAutoSummary + " Sideload Local se met à jour.").trimmingCharacters(in: .whitespaces))
+                Self.notify("Solo re-signé", (lastAutoSummary + " Solo se met à jour.").trimmingCharacters(in: .whitespaces))
             }
             // Si tout va bien, iOS ferme l'app ici.
             guard await refreshSelf() else {
-                lastAutoSummary += " Échec pour Sideload Local : \(lastError)"
-                Self.notify("Re-signature de Sideload Local impossible", lastError)
+                lastAutoSummary += " Échec pour Solo : \(lastError)"
+                Self.notify("Re-signature de Solo impossible", lastError)
                 return false
             }
         } else if UIApplication.shared.applicationState != .active {
@@ -1462,12 +1464,12 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// Étape 1 : télécharge l'IPA (barre de progression) et vérifie que c'est Sideload Local.
+    /// Étape 1 : télécharge l'IPA (barre de progression) et vérifie que c'est Solo.
     func downloadUpdate(_ update: AppUpdate) async {
         guard !isUpdating else { return }
         guard !isBusy else { logUpdate("Une installation est en cours : réessaie quand elle est finie.", error: true); return }
         updatePhase = .downloading(0)
-        logUpdate("Téléchargement de Sideload Local \(update.version)…")
+        logUpdate("Téléchargement de Solo \(update.version)…")
         do {
             let delegate = DownloadProgress { [weak self] fraction in
                 Task { @MainActor in
@@ -1485,15 +1487,15 @@ final class AppModel: ObservableObject {
             let size = (try? FileManager.default.attributesOfItem(atPath: file.path)[.size] as? Int64) ?? 0
             logUpdate("Téléchargée (\(ByteCountFormatter.string(fromByteCount: size, countStyle: .file))).")
             let app = try LibraryStore.importIPA(file)
-            // Sécurité : on n'installe par-dessus l'app que si c'est bien Sideload Local.
+            // Sécurité : on n'installe par-dessus l'app que si c'est bien Solo.
             guard isSelf(app) else {
                 try? FileManager.default.removeItem(at: app.ipaURL)
                 if let icon = app.ipaIconURL { try? FileManager.default.removeItem(at: icon) }
-                throw EngineError(message: "l'IPA téléchargée n'est pas Sideload Local (\(app.sourceBundleID ?? "?"))")
+                throw EngineError(message: "l'IPA téléchargée n'est pas Solo (\(app.sourceBundleID ?? "?"))")
             }
             if let old = downloadedUpdate { try? FileManager.default.removeItem(at: old.ipaURL) }
             downloadedUpdate = app
-            logUpdate("Vérifiée : c'est bien Sideload Local. Touche « Redémarrer » pour appliquer.")
+            logUpdate("Vérifiée : c'est bien Solo. Touche « Redémarrer » pour appliquer.")
             updatePhase = .ready(update)
         } catch {
             updatePhase = .failed("Téléchargement impossible : \(error.localizedDescription)")
@@ -1510,7 +1512,7 @@ final class AppModel: ObservableObject {
         logUpdate("Installation de la version \(update.version)…")
         if await updateSelf(from: app) {
             downloadedUpdate = nil
-            logUpdate("Version \(update.version) installée. Redémarrage de Sideload Local…")
+            logUpdate("Version \(update.version) installée. Redémarrage de Solo…")
             // iOS ferme normalement l'app tout seul ; sinon on la ferme : rouvre-la.
             UserDefaults.standard.synchronize()
             try? await Task.sleep(for: .seconds(1.5))
@@ -1527,9 +1529,9 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// Ouvre l'écran Mises à jour (onglet Réglages).
+    /// Ouvre l'écran Mises à jour (réglages de Solo).
     func openUpdates() {
-        tab = 2
+        SoloModel.shared.open(.settings)
         showUpdates = true
     }
 

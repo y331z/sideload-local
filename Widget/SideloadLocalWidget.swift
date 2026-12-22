@@ -19,7 +19,7 @@ struct ExpirationEntry: TimelineEntry {
 
 struct ExpirationProvider: TimelineProvider {
     private static let sample = WidgetSnapshot(items: [
-        .init(id: "1", name: "Sideload Local", expires: Date().addingTimeInterval(6.5 * 86_400)),
+        .init(id: "1", name: "Solo", expires: Date().addingTimeInterval(6.5 * 86_400)),
         .init(id: "2", name: "GPS Local", expires: Date().addingTimeInterval(3.5 * 86_400))
     ], updated: Date())
 
@@ -102,7 +102,7 @@ struct ExpirationView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
         } else {
-            Text(entry.snapshot == nil ? "Ouvre Sideload Local" : "Aucune app installée").font(.caption).multilineTextAlignment(.center)
+            Text(entry.snapshot == nil ? "Ouvre Solo" : "Aucune app installée").font(.caption).multilineTextAlignment(.center)
         }
     }
 }

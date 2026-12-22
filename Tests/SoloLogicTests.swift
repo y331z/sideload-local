@@ -1,0 +1,163 @@
+import XCTest
+@testable import SoloLogic
+
+final class OneTimePasswordTests: XCTestCase {
+    /// Valeurs officielles de la RFC 6238 (annexe B).
+    func testOfficialCodes() {
+        let cases: [(Double, OTPAccount.Algorithm, String)] = [
+            (59, .sha1, "94287082"), (59, .sha256, "46119246"), (59, .sha512, "90693936"),
+            (1_111_111_109, .sha1, "07081804"), (1_111_111_109, .sha256, "68084774"), (1_111_111_109, .sha512, "25091201"),
+            (20_000_000_000, .sha1, "65353130"), (20_000_000_000, .sha256, "77737706"), (20_000_000_000, .sha512, "47863826")
+        ]
+        let sizes: [OTPAccount.Algorithm: Int] = [.sha1: 20, .sha256: 32, .sha512: 64]
+        for (time, algorithm, expected) in cases {
+            let key = String(repeating: "1234567890", count: 7).prefix(sizes[algorithm]!)
+            var account = OTPAccount(issuer: "", name: "", secret: Data(key.utf8))
+            account.algorithm = algorithm
+            account.digits = 8
+            XCTAssertEqual(account.code(at: Date(timeIntervalSince1970: time)), expected, "\(algorithm) \(time)")
+        }
+    }
+
+    func testReadsLink() throws {
+        let account = try OTPAccount(link: "otpauth://totp/GitHub:moi%40exemple.com?secret=JBSWY3DPEHPK3PXP&issuer=GitHub&digits=8&period=60&algorithm=SHA256")
+        XCTAssertEqual(account.issuer, "GitHub")
+        XCTAssertEqual(account.name, "moi@exemple.com")
+        XCTAssertEqual(account.digits, 8)
+        XCTAssertEqual(account.period, 60)
+        XCTAssertEqual(account.algorithm, .sha256)
+    }
+
+    func testIssuerFromLabel() throws {
+        let account = try OTPAccount(link: "otpauth://totp/Site: moi?secret=JBSWY3DPEHPK3PXP".replacingOccurrences(of: " ", with: "%20"))
+        XCTAssertEqual(account.issuer, "Site")
+        XCTAssertEqual(account.name, "moi")
+    }
+
+    func testLinkRoundTrip() throws {
+        var account = try OTPAccount(issuer: "Café & Co", name: "a+b@exemple.com", key: "jbsw y3dp ehpk 3pxp")
+        account.digits = 7
+        let copy = try OTPAccount(link: account.link)
+        XCTAssertEqual(copy.issuer, account.issuer)
+        XCTAssertEqual(copy.name, account.name)
+        XCTAssertEqual(copy.secret, account.secret)
+        XCTAssertEqual(copy.digits, 7)
+    }
+
+    func testRefusals() {
+        func problem(_ link: String) -> OTPAccount.Problem? {
+            do { _ = try OTPAccount(link: link); return nil } catch { return error as? OTPAccount.Problem }
+        }
+        XCTAssertEqual(problem("https://exemple.com"), .notOTP)
+        XCTAssertEqual(problem("otpauth://hotp/x?secret=JBSWY3DP&counter=1"), .counterBased)
+        XCTAssertEqual(problem("otpauth://totp/x?secret=0189"), .badSecret)
+        XCTAssertEqual(problem("otpauth://totp/x"), .badSecret)
+        XCTAssertEqual(problem("otpauth://totp/x?secret=JBSWY3DP&digits=99"), .unsupported)
+        XCTAssertEqual(problem("otpauth://totp/x?secret=JBSWY3DP&period=0"), .unsupported)
+    }
+
+    func testRemaining() {
+        let account = OTPAccount(issuer: "", name: "", secret: Data([1]))
+        XCTAssertEqual(account.remaining(at: Date(timeIntervalSince1970: 60)), 30)
+        XCTAssertEqual(account.remaining(at: Date(timeIntervalSince1970: 89)), 1)
+    }
+
+    /// Valeurs officielles de la RFC 4648.
+    func testBase32() {
+        for (plain, coded) in [("f", "MY"), ("fo", "MZXQ"), ("foo", "MZXW6"), ("foob", "MZXW6YQ"), ("fooba", "MZXW6YTB"), ("foobar", "MZXW6YTBOI")] {
+            XCTAssertEqual(Base32.encode(Data(plain.utf8)), coded)
+            XCTAssertEqual(Base32.decode(coded), Data(plain.utf8))
+        }
+        let long = Data((0..<200).map { UInt8($0) })
+        XCTAssertEqual(Base32.decode(Base32.encode(long)), long)
+        XCTAssertNil(Base32.decode("MZXW1"))
+    }
+}
+
+final class QRPayloadTests: XCTestCase {
+    func testKinds() {
+        XCTAssertEqual(QRPayload("https://exemple.com/a"), .link(URL(string: "https://exemple.com/a")!))
+        XCTAssertEqual(QRPayload("bonjour"), .text("bonjour"))
+        // Un schéma inconnu ne doit pas être proposé à l'ouverture.
+        XCTAssertEqual(QRPayload("javascript:alert(1)"), .text("javascript:alert(1)"))
+        XCTAssertEqual(QRPayload("otpauth://totp/x?secret=AA"), .otp("otpauth://totp/x?secret=AA"))
+    }
+
+    func testWiFi() {
+        XCTAssertEqual(QRPayload("WIFI:T:WPA;S:Maison;P:abc123;;"), .wifi(WiFiNetwork(name: "Maison", password: "abc123")))
+        XCTAssertEqual(WiFiNetwork("WIFI:S:Libre;T:nopass;;")?.password, "")
+        XCTAssertEqual(WiFiNetwork("WIFI:S:x;P:y")?.password, "y")
+        XCTAssertNil(WiFiNetwork("WIFI:T:WPA;P:abc;;"))
+    }
+
+    func testWiFiRoundTrip() {
+        let network = WiFiNetwork(name: #"Chez;Moi:"5G",\"#, password: #"a\;b:c,d""#, hidden: true)
+        XCTAssertEqual(WiFiNetwork(network.payload), network)
+    }
+}
+
+final class TextToolsTests: XCTestCase {
+    func testTransforms() {
+        XCTAssertEqual(TextTransform.noAccents.apply("Élève où ça"), "Eleve ou ca")
+        XCTAssertEqual(TextTransform.trimLines.apply(" a \n\n b"), "a\nb")
+        XCTAssertEqual(TextTransform.sortLines.apply("b10\nb2\na"), "a\nb2\nb10")
+        XCTAssertEqual(TextTransform.uniqueLines.apply("a\nb\na"), "a\nb")
+        XCTAssertEqual(TextTransform.sha256.apply("abc"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
+    }
+
+    func testRoundTrips() {
+        let text = "Ça va ? 100 % & plus + 🎉"
+        XCTAssertEqual(TextTransform.base64Encode.apply(text).flatMap(TextTransform.base64Decode.apply), text)
+        XCTAssertEqual(TextTransform.urlEncode.apply(text).flatMap(TextTransform.urlDecode.apply), text)
+        XCTAssertEqual(TextTransform.base64Decode.apply("Zm9vYg"), "foob")
+    }
+
+    func testRefusals() {
+        XCTAssertNil(TextTransform.base64Decode.apply("pas du base64 !"))
+        XCTAssertNil(TextTransform.prettyJSON.apply("{oups"))
+        XCTAssertNil(TextTransform.urlDecode.apply("100%"))
+        XCTAssertNotNil(TextTransform.prettyJSON.apply(#"{"b":1,"a":[1,2]}"#))
+    }
+
+    func testCount() {
+        XCTAssertEqual(TextCount(""), TextCount(""))
+        XCTAssertEqual(TextCount("").lines, 0)
+        let count = TextCount("un deux\ntrois 👨‍👩‍👧")
+        XCTAssertEqual([count.characters, count.words, count.lines], [15, 4, 2])
+    }
+
+    func testPasswords() {
+        for length in [8, 20, 40] {
+            let text = PasswordMaker.make(length: length, digits: true, symbols: true)
+            XCTAssertEqual(text.count, length)
+            XCTAssertTrue(text.contains { PasswordMaker.digits.contains($0) })
+            XCTAssertTrue(text.contains { PasswordMaker.symbols.contains($0) })
+        }
+        XCTAssertFalse(PasswordMaker.make(length: 40, digits: false, symbols: false).contains { !PasswordMaker.letters.contains($0) })
+    }
+}
+
+final class RouteTests: XCTestCase {
+    private let paris = GeoPoint(latitude: 48.8584, longitude: 2.2945)
+
+    func testMoveAndDistance() {
+        let there = paris.moved(bearing: 90, meters: 500)
+        XCTAssertEqual(paris.distance(to: there), 500, accuracy: 0.5)
+        XCTAssertEqual(paris.bearing(to: there), 90, accuracy: 0.1)
+    }
+
+    func testPathStaysOnTheLine() throws {
+        let path = try XCTUnwrap(RoutePath([paris, paris.moved(bearing: 0, meters: 100), paris.moved(bearing: 0, meters: 300)]))
+        XCTAssertEqual(path.length, 300, accuracy: 0.5)
+        XCTAssertEqual(paris.distance(to: path.point(at: 150)), 150, accuracy: 0.5)
+        XCTAssertNil(RoutePath([paris]))
+    }
+
+    func testGPXRoundTrip() throws {
+        let points = [paris, paris.moved(bearing: 45, meters: 80)]
+        let read = try XCTUnwrap(GPX.parse(Data(GPX.write(name: "A & B", points: points).utf8)))
+        XCTAssertEqual(read.name, "A & B")
+        XCTAssertEqual(read.points.count, 2)
+        XCTAssertLessThan(read.points[1].distance(to: points[1]), 0.5)
+    }
+}
