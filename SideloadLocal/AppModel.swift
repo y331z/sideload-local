@@ -241,6 +241,10 @@ final class AppModel: ObservableObject {
             let notes = ReleaseNotes.between(previous, and: now)
             if !notes.isEmpty { whatsNew = WhatsNew(from: previous, to: now, notes: notes) }
         }
+        if UserDefaults.standard.string(forKey: "lastSeenVersion") != now {
+            // La recherche de ports des versions 1.9.3 à 1.9.5 a pu retenir un mauvais port.
+            UserDefaults.standard.removeObject(forKey: "rpPort")
+        }
         UserDefaults.standard.set(now, forKey: "lastSeenVersion")
         append("Appairage : \(hasPairing ? "présent" : "absent"), IP \(deviceIP), anisette \(anisetteURL), identifiant Apple : \(Credentials.email.map(Self.censor) ?? "aucun")")
     }
@@ -1082,23 +1086,7 @@ final class AppModel: ObservableObject {
                     return result
                 }
             }
-            // Pas de Bonjour (données mobiles, pas de Wi‑Fi) : on cherche le port à travers le tunnel.
-            guard error.message.contains("refused") || error.message.contains("refusée") else { throw error }
-            step = String(localized: "Recherche du port de l'iPhone…")
-            append("Port \(known) fermé : recherche du port Remote Pairing à travers le tunnel…")
-            let open = await PortScanner.openPorts(host: deviceIP, skip: tried)
-            append(open.isEmpty ? "Aucun port ouvert trouvé." : "Port(s) ouvert(s) : \(open.map(String.init).joined(separator: ", "))")
-            for port in open.prefix(6) {
-                append("Essai du port \(port)…")
-                if let result = try? await work(pairing, port) {
-                    UserDefaults.standard.set(Int(port), forKey: "rpPort")
-                    append("Port de l'iPhone retrouvé : \(port) (gardé pour la suite).")
-                    return result
-                }
-            }
-            throw EngineError(message: open.isEmpty
-                ? "Tunnel Remote Pairing : LocalDevVPN est connecté, mais l'iPhone n'écoute sur aucun port (connexion refusée)."
-                : "Tunnel Remote Pairing : aucun des ports ouverts (\(open.prefix(6).map(String.init).joined(separator: ", "))) n'accepte l'appairage.")
+            throw error
         }
     }
 
@@ -1107,10 +1095,8 @@ final class AppModel: ObservableObject {
         append("Erreur : \(text)")
         if text.contains("PermissionDenied") || text.contains("not permitted") {
             append("→ Autorise Sideload Local dans Réglages › Confidentialité et sécurité › Réseau local.")
-        } else if text.contains("n'écoute sur aucun port") || text.contains("n'accepte l'appairage") {
-            append("→ LocalDevVPN marche, mais le service d'appairage de l'iPhone ne répond pas. Active le Wi‑Fi dans le Centre de contrôle (même sans réseau), relance LocalDevVPN puis réessaie. Si l'iPhone a redémarré, connecte-toi une fois à un Wi‑Fi : le nouveau port sera retenu.")
         } else if text.contains("Tunnel Remote Pairing") {
-            append("→ Vérifie que LocalDevVPN est connecté (adresse 10.7.0.1) et que le fichier d'appairage est le dernier créé.")
+            append("→ Vérifie que LocalDevVPN est connecté (adresse 10.7.0.1) ; s'il l'est, coupe-le et rallume-le, puis réessaie.")
         } else if text.contains("anisette") || text.contains("provision") {
             append("→ Le serveur anisette est injoignable : un profil DNS, un bloqueur ou un contrôle parental le bloque peut-être. Essaie un autre serveur dans Réglages (ex. https://ani.sidestore.io) ou désactive le filtre.")
         } else if text.contains("503") || text.contains("502") || text.contains("504") || text.contains("Service Temporarily Unavailable") {
