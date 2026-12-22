@@ -95,8 +95,10 @@ pub async fn open_tunnel(addr: SocketAddr, remote_pairing: &[u8]) -> Result<Tunn
         .map_err(|e| err(&format!("Tunnel Remote Pairing ({addr})"), e))?;
     info!("Tunnel : TCP connecté, vérification de l'appairage");
     let mut rpc = RemotePairingClient::new(RpPairingSocket::new(stream), PAIRING_HOST);
-    rpc.connect(&mut pairing, async || "000000".to_string())
+    // Délai : un port ouvert qui n'est pas Remote Pairing ne doit pas bloquer l'app.
+    tokio::time::timeout(Duration::from_secs(10), rpc.connect(&mut pairing, async || "000000".to_string()))
         .await
+        .map_err(|_| format!("Tunnel Remote Pairing ({addr}) : pas de réponse d'appairage (ce n'est pas le bon port)"))?
         .map_err(|e| {
             err(
                 "Vérification de l'appairage",

@@ -103,6 +103,11 @@ Structure :
 
 ## Nouveautés
 
+### 1.9.3
+
+- Connexion à l'iPhone sans Wi‑Fi (données mobiles) : si le port de l'iPhone a changé, Sideload Local le retrouve à travers le tunnel LocalDevVPN et le garde.
+- Message plus clair quand LocalDevVPN marche mais que l'iPhone ne répond pas.
+
 ### 1.9.2
 
 - Notes de version courtes à l'ouverture, après chaque mise à jour (nouveautés, et corrections s'il y en a).

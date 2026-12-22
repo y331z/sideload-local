@@ -1055,14 +1055,32 @@ final class AppModel: ObservableObject {
         do {
             return try await work(pairing, known)
         } catch let error as EngineError where needed && error.message.contains("Tunnel Remote Pairing") {
-            for port in await RemotePairingDiscovery.ports() where port != known {
+            var tried: Set<UInt16> = [known]
+            for port in await RemotePairingDiscovery.ports() where !tried.contains(port) {
+                tried.insert(port)
                 append("Essai du port \(port)…")
                 if let result = try? await work(pairing, port) {
                     UserDefaults.standard.set(Int(port), forKey: "rpPort")
                     return result
                 }
             }
-            throw error
+            // Pas de Bonjour (données mobiles, pas de Wi‑Fi) : on cherche le port à travers le tunnel.
+            guard error.message.contains("refused") || error.message.contains("refusée") else { throw error }
+            step = String(localized: "Recherche du port de l'iPhone…")
+            append("Port \(known) fermé : recherche du port Remote Pairing à travers le tunnel…")
+            let open = await PortScanner.openPorts(host: deviceIP, skip: tried)
+            append(open.isEmpty ? "Aucun port ouvert trouvé." : "Port(s) ouvert(s) : \(open.map(String.init).joined(separator: ", "))")
+            for port in open.prefix(6) {
+                append("Essai du port \(port)…")
+                if let result = try? await work(pairing, port) {
+                    UserDefaults.standard.set(Int(port), forKey: "rpPort")
+                    append("Port de l'iPhone retrouvé : \(port) (gardé pour la suite).")
+                    return result
+                }
+            }
+            throw EngineError(message: open.isEmpty
+                ? "Tunnel Remote Pairing : LocalDevVPN est connecté, mais l'iPhone n'écoute sur aucun port (connexion refusée)."
+                : "Tunnel Remote Pairing : aucun des ports ouverts (\(open.prefix(6).map(String.init).joined(separator: ", "))) n'accepte l'appairage.")
         }
     }
 
@@ -1071,6 +1089,8 @@ final class AppModel: ObservableObject {
         append("Erreur : \(text)")
         if text.contains("PermissionDenied") || text.contains("not permitted") {
             append("→ Autorise Sideload Local dans Réglages › Confidentialité et sécurité › Réseau local.")
+        } else if text.contains("n'écoute sur aucun port") || text.contains("n'accepte l'appairage") {
+            append("→ LocalDevVPN marche, mais le service d'appairage de l'iPhone ne répond pas. Active le Wi‑Fi dans le Centre de contrôle (même sans réseau), relance LocalDevVPN puis réessaie. Si l'iPhone a redémarré, connecte-toi une fois à un Wi‑Fi : le nouveau port sera retenu.")
         } else if text.contains("Tunnel Remote Pairing") {
             append("→ Vérifie que LocalDevVPN est connecté (adresse 10.7.0.1) et que le fichier d'appairage est le dernier créé.")
         } else if text.contains("anisette") || text.contains("provision") {
