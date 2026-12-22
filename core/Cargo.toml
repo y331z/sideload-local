@@ -1,6 +1,6 @@
 [package]
 name = "sideload-core"
-version = "1.9.9"
+version = "1.9.10"
 edition = "2024"
 license = "MIT"
 description = "Cœur de Sideload Local : connexion Apple ID, signature et installation d'IPA via le tunnel Remote Pairing"

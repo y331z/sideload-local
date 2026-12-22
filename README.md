@@ -104,6 +104,10 @@ Structure :
 
 ## Nouveautés
 
+### 1.9.10
+
+- Écran « État de la connexion » : les lignes reprennent une taille normale (titre à gauche, état à droite).
+
 ### 1.9.9
 
 - **LocalDevVPN ne marche qu'en Wi‑Fi** (allumer le Wi‑Fi sans réseau ne suffit pas). Sideload Local suit maintenant l'état du réseau :

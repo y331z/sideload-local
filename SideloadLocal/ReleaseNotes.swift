@@ -11,6 +11,9 @@ struct ReleaseNote: Identifiable {
 
 enum ReleaseNotes {
     static let all: [ReleaseNote] = [
+        ReleaseNote(version: "1.9.10",
+                    new: [],
+                    fixes: ["Écran État de la connexion : les lignes reprennent une taille normale."]),
         ReleaseNote(version: "1.9.9",
                     new: ["Détection du Wi‑Fi : sans Wi‑Fi, fenêtre « Connexion impossible » avec un bouton Réglages Wi‑Fi.",
                           "Les installations faites en données mobiles attendent le Wi‑Fi, puis partent toutes seules.",
