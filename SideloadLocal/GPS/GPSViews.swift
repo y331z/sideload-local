@@ -307,7 +307,7 @@ struct GPSMapScreen: View {
         }
         let request = MKLocalSearch.Request()
         request.naturalLanguageQuery = text
-        request.region = region(for: model.coordinate)
+        request.region = Self.region(for: model.coordinate)
         do {
             let response = try await MKLocalSearch(request: request).start()
             guard !response.mapItems.isEmpty else { results = []; model.append("Aucun résultat pour « \(text) »."); return }
