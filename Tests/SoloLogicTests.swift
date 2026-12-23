@@ -161,3 +161,43 @@ final class RouteTests: XCTestCase {
         XCTAssertLessThan(read.points[1].distance(to: points[1]), 0.5)
     }
 }
+
+final class DirectLinksTests: XCTestCase {
+    private let ipa = URL(string: "https://localhost:5000/ab/app.ipa")!
+
+    func testManifest() {
+        let data = DirectLinks.manifest(bundleID: "a.b", name: "É & <x>", version: "1.0", ipa: ipa, icon: nil)
+        XCTAssertTrue(DirectLinks.matches(data, bundleID: "a.b", ipa: ipa))
+        XCTAssertFalse(DirectLinks.matches(data, bundleID: "a.c", ipa: ipa))
+        XCTAssertFalse(DirectLinks.matches(data, bundleID: "a.b", ipa: URL(string: "https://ailleurs.example/app.ipa")!))
+        XCTAssertFalse(DirectLinks.matches(Data("<html>".utf8), bundleID: "a.b", ipa: ipa))
+    }
+
+    func testExternalAddressSurvivesTwoEncodings() throws {
+        let url = try XCTUnwrap(DirectLinks.external(DirectLinks.defaultServer, bundleID: "a.b", name: "Tom & Jerry + 1 é", version: "2", ipa: ipa))
+        let values = Dictionary(uniqueKeysWithValues: (URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []).map { ($0.name, $0.value ?? "") })
+        XCTAssertEqual(values["name"], "Tom & Jerry + 1 é")
+        XCTAssertEqual(values["fetchurl"], ipa.absoluteString)
+        let link = try XCTUnwrap(DirectLinks.install(manifest: url))
+        let items = try XCTUnwrap(URLComponents(url: link, resolvingAgainstBaseURL: false)?.queryItems)
+        XCTAssertEqual(items.map(\.name), ["action", "url"])
+        XCTAssertEqual(items[1].value, url.absoluteString)
+    }
+
+    func testBadTemplates() {
+        for text in ["http://x.fr/?b={bundleid}&u={url}", "https://x.fr/?u={url}", "https://x.fr/?b={bundleid}", ""] {
+            XCTAssertNil(DirectLinks.external(text, bundleID: "a", name: "n", version: "1", ipa: ipa), text)
+        }
+    }
+
+    func testProfile() throws {
+        let pem = "-----BEGIN CERTIFICATE-----\nAQID\nBA==\n-----END CERTIFICATE-----\n\n-----BEGIN PRIVATE KEY-----\nSECRET\n-----END PRIVATE KEY-----"
+        let certificate = try XCTUnwrap(DirectLinks.certificate(pem: pem))
+        XCTAssertEqual(certificate, Data([1, 2, 3, 4]))
+        let data = DirectLinks.profile(certificate: certificate)
+        // La clé privée ne doit jamais sortir dans le profil.
+        XCTAssertFalse(String(decoding: data, as: UTF8.self).contains("SECRET"))
+        let plist = try XCTUnwrap(PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any])
+        XCTAssertEqual((plist["PayloadContent"] as? [[String: Any]])?.first?["PayloadContent"] as? Data, certificate)
+    }
+}

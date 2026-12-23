@@ -61,6 +61,7 @@ struct HomeView: View {
     @EnvironmentObject private var model: AppModel
     @ObservedObject private var gps = GPSModel.shared
     @ScaledMetric(relativeTo: .subheadline) private var tileWidth = 96.0
+    @State private var settingUp = false
 
     var body: some View {
         NavigationStack {
@@ -70,8 +71,8 @@ struct HomeView: View {
                         if let update = model.latestKnownUpdate {
                             NoticeRow(text: "Solo \(update.version) est disponible", symbol: "arrow.down.circle.fill", tint: .green) { model.openUpdates() }
                         }
-                        if !model.hasPairing {
-                            NoticeRow(text: "Relie Solo à cet iPhone pour utiliser le Sideload et le GPS", symbol: "link", tint: .orange) { SoloModel.shared.open(.settings) }
+                        if !model.isReady {
+                            NoticeRow(text: "Pour commencer : prépare Solo en quelques étapes", symbol: "sparkles", tint: .orange) { settingUp = true }
                         }
                         SideloadCard()
                         GPSCard(gps: gps)
@@ -89,6 +90,7 @@ struct HomeView: View {
             }
             .background(Color(.systemGroupedBackground))
             .navigationTitle("Solo")
+            .navigationDestination(isPresented: $settingUp) { SetupView() }
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { SoloModel.shared.open(.settings) } label: { Image(systemName: "gearshape") }

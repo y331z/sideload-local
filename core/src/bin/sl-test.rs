@@ -162,9 +162,9 @@ async fn main() {
         let ipa = std::path::PathBuf::from(&args[4]);
         let progress = |step: &str, f: f64| println!("{:>3}%  {step}", (f * 100.0) as u32);
         let result = match args.get(7) {
-            Some(out) => engine.sign_custom(Destination::Export(out.into()), &pairing, ipa, &identity, None, progress).await,
+            Some(out) => engine.sign_custom(Destination::Export(out.into()), Some(&pairing.udid), ipa, &identity, None, progress).await,
             None => match open_tunnel(addr, &pairing.remote_pairing).await {
-                Ok(mut tunnel) => engine.sign_custom(Destination::Install(&mut tunnel), &pairing, ipa, &identity, None, progress).await,
+                Ok(mut tunnel) => engine.sign_custom(Destination::Install(&mut tunnel), Some(&pairing.udid), ipa, &identity, None, progress).await,
                 Err(e) => Err(e),
             },
         };

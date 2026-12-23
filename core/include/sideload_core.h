@@ -68,3 +68,15 @@ char *lp_host_accept(const LpHost *host, uint32_t timeout_seconds, char **out_pl
 void lp_host_cancel(const LpHost *host);
 void lp_host_free(LpHost *host);
 void lp_string_free(char *text);
+
+// MARK: Installation sans VPN : serveur local (127.0.0.1) où iOS vient chercher l'app.
+typedef struct SlWeb SlWeb;
+/// Autorité https de cet iPhone (certificat puis clé, en PEM) dans `out`. NULL si c'est bon.
+char *sl_web_authority(char **out);
+/// https si `authority` n'est pas NULL, sinon http. NULL si c'est bon.
+char *sl_web_start(const char *authority, SlWeb **out, uint16_t *out_port);
+/// Sert `data` à l'adresse `path`, ou le fichier `file` s'il n'est pas NULL.
+void sl_web_serve(const SlWeb *web, const char *path, const char *kind, const uint8_t *data, size_t len, const char *file);
+/// -1 : jamais demandé ; 0…1 : en cours ; 2 : envoyé jusqu'au bout.
+double sl_web_progress(const SlWeb *web, const char *path);
+void sl_web_free(SlWeb *web);

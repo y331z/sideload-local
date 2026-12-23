@@ -296,10 +296,14 @@ pub unsafe extern "C" fn sl_install_custom(
     out_expires: *mut *mut c_char,
 ) -> *mut c_char {
     let Some(sl) = (unsafe { engine.as_mut() }) else { return to_c("moteur absent") };
+    let export = unsafe { from_c(export_path) }.filter(|s| !s.is_empty()).map(PathBuf::from);
+    // Sans tunnel, le fichier d'appairage ne sert qu'à vérifier que l'iPhone est dans le profil.
     let pairing = match unsafe { read_pairing(pairing, pairing_len) } {
-        Ok(p) => p,
+        Ok(p) => Some(p),
+        Err(_) if export.is_some() => None,
         Err(e) => return to_c(e),
     };
+    let udid = pairing.as_ref().map(|p| p.udid.as_str());
     let identity = CustomIdentity {
         p12: unsafe { bytes(p12, p12_len) },
         password: unsafe { from_c(password) }.unwrap_or_default(),
@@ -307,7 +311,6 @@ pub unsafe extern "C" fn sl_install_custom(
     };
     let host = unsafe { from_c(ip) }.unwrap_or_default();
     let wanted = unsafe { from_c(bundle_id) }.filter(|s| !s.is_empty());
-    let export = unsafe { from_c(export_path) }.filter(|s| !s.is_empty()).map(PathBuf::from);
     let Some(ipa) = (unsafe { from_c(ipa_path) }) else { return to_c("chemin de l'IPA invalide") };
     let ctx = Ctx(ctx as usize);
     let report = move |step: &str, f: f64| {
@@ -317,11 +320,11 @@ pub unsafe extern "C" fn sl_install_custom(
     };
     let result = sl.runtime.block_on(async {
         match export {
-            Some(path) => sl.engine.sign_custom(Destination::Export(path), &pairing, PathBuf::from(ipa), &identity, wanted.as_deref(), report).await,
+            Some(path) => sl.engine.sign_custom(Destination::Export(path), udid, PathBuf::from(ipa), &identity, wanted.as_deref(), report).await,
             None => {
                 report("Connexion à l'iPhone…", 0.0);
-                let mut tunnel = connect(&host, port, &pairing).await?;
-                sl.engine.sign_custom(Destination::Install(&mut tunnel), &pairing, PathBuf::from(ipa), &identity, wanted.as_deref(), report).await
+                let mut tunnel = connect(&host, port, pairing.as_ref().ok_or("fichier d'appairage absent")?).await?;
+                sl.engine.sign_custom(Destination::Install(&mut tunnel), udid, PathBuf::from(ipa), &identity, wanted.as_deref(), report).await
             }
         }
     });
@@ -765,4 +768,72 @@ pub unsafe extern "C" fn sl_location_stop(location: *mut SlLocation, clear: bool
             sl.runtime.block_on(session.clear());
         }
     }
+}
+
+// MARK: Installation sans VPN (voir web.rs)
+
+pub struct SlWeb {
+    server: Option<crate::web::WebServer>,
+    runtime: tokio::runtime::Runtime,
+}
+
+/// Crée l'autorité de cet iPhone (certificat puis clé, en PEM) dans `out`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sl_web_authority(out: *mut *mut c_char) -> *mut c_char {
+    match crate::web::create_authority() {
+        Ok(pem) => {
+            lines_out(pem, out);
+            std::ptr::null_mut()
+        }
+        Err(e) => to_c(e),
+    }
+}
+
+/// Démarre le serveur local : https si `authority` n'est pas NULL, sinon http.
+/// Remplit `out` (à libérer avec sl_web_free) et `out_port`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sl_web_start(authority: *const c_char, out: *mut *mut SlWeb, out_port: *mut u16) -> *mut c_char {
+    let authority = unsafe { from_c(authority) };
+    let runtime = match tokio::runtime::Builder::new_multi_thread().enable_all().worker_threads(2).build() {
+        Ok(r) => r,
+        Err(e) => return to_c(format!("Serveur local : {e}")),
+    };
+    match runtime.block_on(crate::web::WebServer::start(authority.as_deref())) {
+        Ok(server) => {
+            unsafe {
+                *out_port = server.port;
+                *out = Box::into_raw(Box::new(SlWeb { server: Some(server), runtime }));
+            }
+            std::ptr::null_mut()
+        }
+        Err(e) => to_c(e),
+    }
+}
+
+/// Sert `data` à l'adresse `path`, ou le fichier `file` s'il n'est pas NULL.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sl_web_serve(web: *const SlWeb, path: *const c_char, kind: *const c_char, data: *const u8, len: usize, file: *const c_char) {
+    let Some(server) = (unsafe { web.as_ref() }).and_then(|w| w.server.as_ref()) else { return };
+    let (Some(path), Some(kind)) = (unsafe { (from_c(path), from_c(kind)) }) else { return };
+    match unsafe { from_c(file) } {
+        Some(file) => server.serve_file(&path, &kind, PathBuf::from(file)),
+        None => server.serve_bytes(&path, &kind, unsafe { bytes(data, len) }),
+    }
+}
+
+/// Avancée de `path` : -1 jamais demandé, 0…1 en cours, 2 envoyé jusqu'au bout.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sl_web_progress(web: *const SlWeb, path: *const c_char) -> f64 {
+    let path = unsafe { from_c(path) }.unwrap_or_default();
+    unsafe { web.as_ref() }.and_then(|w| w.server.as_ref()).map_or(-1.0, |s| s.progress(&path))
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sl_web_free(web: *mut SlWeb) {
+    if web.is_null() {
+        return;
+    }
+    let mut web = unsafe { Box::from_raw(web) };
+    web.server = None;
+    web.runtime.shutdown_background();
 }

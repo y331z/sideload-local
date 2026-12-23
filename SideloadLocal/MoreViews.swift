@@ -285,6 +285,7 @@ struct AppDetailView: View {
                 Section {
                     if app.hasIPA {
                         Button(app.isInstalled ? "Re-signer et installer" : "Installer") { Task { await model.install(app) } }
+                        OtherMethodButton(app: app)
                         Button("Signer (créer l'IPA signée)") { Task { await model.exportSigned(app) } }
                     }
                     if app.hasPrevious {
@@ -876,7 +877,7 @@ struct WiFiBanner: View {
     @ObservedObject private var network = NetworkMonitor.shared
 
     var body: some View {
-        if !network.wifi {
+        if !network.wifi, !model.usesDirect(model.defaultCertificate) {
             Section {
                 NavigationLink { ConnectionView() } label: {
                     VStack(alignment: .leading, spacing: 3) {
@@ -915,7 +916,8 @@ struct ConnectionView: View {
                 capability("Signer une app en IPA (Fichiers)", works: true)
                 capability("Mises à jour des apps, sources, téléchargements", works: true)
                 capability("Comptes Apple, certificats, identifiants d'app", works: true)
-                capability("Installer ou re-signer une app", works: false)
+                capability("Installer une app sans VPN", works: true)
+                capability("Installer ou re-signer avec LocalDevVPN", works: false)
                 capability("Mettre à jour Solo", works: false)
                 capability("Détecter les apps de l'iPhone", works: false)
             }

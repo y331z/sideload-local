@@ -160,12 +160,9 @@ struct AppsView: View {
     var body: some View {
         NavigationStack {
             List {
-                if !model.hasPairing {
+                if !model.isReady {
                     Section {
-                        Button { SoloModel.shared.open(.settings) } label: {
-                            Label("Ajoute le fichier d'appairage pour commencer.", systemImage: "exclamationmark.triangle")
-                        }
-                        .foregroundStyle(.orange)
+                        NavigationLink { SetupView() } label: { Label("Pour commencer", systemImage: "sparkles").foregroundStyle(.orange) }
                     }
                 }
                 UpdateBanner()
@@ -200,7 +197,7 @@ struct AppsView: View {
                 } header: {
                     Text("Mes apps")
                 } footer: { InfoNote {
-                    Text("Apps avec l'identifiant Apple gratuit sur l'iPhone : \(model.freeAppsInstalled)/3 (Solo compris), à re-signer tous les 7 jours. Avec un certificat importé : pas de limite, selon son profil. LocalDevVPN doit être connecté. Touche une app pour l'installer, la re-signer, voir ses versions, sa source et sa signature. Glisse vers la gauche pour la retirer de la liste.")
+                    Text("Apps avec l'identifiant Apple gratuit sur l'iPhone : \(model.freeAppsInstalled)/3 (Solo compris), à re-signer tous les 7 jours. Avec un certificat importé : pas de limite, selon son profil. Touche une app pour l'installer, la re-signer, voir ses versions, sa source et sa signature. Glisse vers la gauche pour la retirer de la liste.")
                 } }
                 FoundIPAsSection(open: open)
                 DeviceAppsSection()
@@ -403,6 +400,7 @@ struct AppRow: View {
                 Button { Task { await model.install(app) } } label: {
                     Label(app.isInstalled ? "Re-signer et installer" : "Installer", systemImage: "arrow.down.app")
                 }
+                OtherMethodButton(app: app)
                 Button { Task { await model.exportSigned(app) } } label: {
                     Label("Signer (créer l'IPA signée)", systemImage: "signature")
                 }
@@ -767,6 +765,7 @@ struct SideloadSettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
+                InstallMethodSection()
                 Section {
                     Toggle("Re-signer automatiquement", isOn: $model.autoRefresh)
                         .onChange(of: model.autoRefresh) { _, on in if on { model.requestNotifications() } }
@@ -850,6 +849,9 @@ struct SoloSettingsView: View {
                             }
                         }
                     }
+                }
+                Section {
+                    NavigationLink { SetupView() } label: { Label("Pour commencer", systemImage: "sparkles") }
                 }
                 Section {
                     if OnDevicePairing.isSupported {
@@ -974,6 +976,10 @@ struct UpdateView: View {
                 Section("Nouveautés") {
                     Text(update.notes).font(.callout).textSelection(.enabled)
                 }
+            }
+            Section {
+                NavigationLink { SoloVersionsView() } label: { Label("Autres versions", systemImage: "clock.arrow.circlepath") }
+                    .disabled(model.isUpdating)
             }
             if !model.updateLog.isEmpty {
                 Section("Journal") {

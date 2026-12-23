@@ -710,7 +710,8 @@ final class AppModel: ObservableObject {
 
     /// Signe et installe (ou re-signe) une app. `account` : compte Apple à utiliser.
     @discardableResult
-    func install(_ app: SideloadedApp, account forced: String? = nil) async -> Bool {
+    /// `direct` : sans VPN ou non ; nil : selon le réglage.
+    func install(_ app: SideloadedApp, account forced: String? = nil, direct: Bool? = nil) async -> Bool {
         if isSelf(app) { return await updateSelf(from: app) }
         // Avec l'identifiant Apple : on re-signe avec le compte qui l'a installée
         // (avec un autre compte, iOS y verrait une deuxième app).
@@ -719,9 +720,16 @@ final class AppModel: ObservableObject {
             switchAccount(wanted)
         }
         pendingAccountSwitch = nil
-        if await installOnce(app) {
+        let direct = direct ?? usesDirect(certificate(for: app))
+        wantsVPN = false
+        if await installOnce(app, direct: direct) {
             waitingForWiFi.removeAll { $0 == app.id }
             return true
+        }
+        // Refusée par iOS sans VPN : l'utilisateur a choisi de recommencer avec LocalDevVPN.
+        if wantsVPN {
+            wantsVPN = false
+            return await install(app, account: forced, direct: false)
         }
         // Pas de Wi‑Fi : l'app s'installera toute seule dès que le Wi‑Fi revient.
         if lastError.contains(WiFi.marker) {
@@ -735,7 +743,7 @@ final class AppModel: ObservableObject {
         if let next = pendingAccountSwitch, next != Credentials.email {
             pendingAccountSwitch = nil
             append("Nouvel essai de « \(app.name) » avec le compte \(Self.censor(next)).")
-            return await install(app, account: next)
+            return await install(app, account: next, direct: direct)
         }
         // Limite de 3 apps : on propose d'en retirer une de l'iPhone.
         if lastError.contains("maximum number of installed apps") || lastError.contains("MaximumApps"),
@@ -797,7 +805,36 @@ final class AppModel: ObservableObject {
         if await removeFromDevice(remove) { await install(prompt.app) }
     }
 
-    private func installOnce(_ app: SideloadedApp) async -> Bool {
+    /// Vrai si une app signée ainsi s'installe sans VPN, d'après le réglage.
+    func usesDirect(_ cert: ImportedCertificate?) -> Bool {
+        switch InstallMethod.current {
+        case .automatic: return cert != nil
+        case .direct: return true
+        case .vpn: return false
+        }
+    }
+
+    /// Prêt à installer : un certificat importé suffit sans VPN ; sinon il faut le compte et l'appairage.
+    var isReady: Bool {
+        if defaultCertificate != nil { return hasPairing || usesDirect(defaultCertificate) }
+        return hasPairing && appleID != nil
+    }
+
+    /// iOS demande une confirmation, télécharge l'IPA signée dans l'iPhone et l'installe.
+    private func deliverDirect(_ ipa: URL, app: SideloadedApp, name: String, bundleID: String, isTrial: Bool) async throws {
+        step = String(localized: "En attente de ta confirmation…")
+        progress = 0.9
+        let install = DirectInstall(name: name.isEmpty ? app.name : name, bundleID: bundleID, version: app.version ?? "",
+                                    ipa: ipa, iconURL: app.iconURL, isTrial: isTrial)
+        switch try await install.run() {
+        case .installed: return
+        case .useVPN: wantsVPN = true
+        case .cancelled: break
+        }
+        throw EngineError(message: String(localized: "Installation sans VPN non terminée."))
+    }
+
+    private func installOnce(_ app: SideloadedApp, direct: Bool) async -> Bool {
         guard app.hasIPA else {
             append("« \(app.name) » : ajoute d'abord son IPA (menu de l'app › Ajouter l'IPA) pour pouvoir la re-signer.")
             return false
@@ -806,13 +843,16 @@ final class AppModel: ObservableObject {
         if app.signer != nil, cert == nil, app.signer != "apple" {
             append("Le certificat choisi pour « \(app.name) » n'existe plus : signature avec l'identifiant Apple.")
         }
-        return await run(app.id, needsAccount: cert == nil) {
+        // Sans VPN : signée dans un fichier, qu'iOS vient chercher.
+        let export = direct ? FileManager.default.temporaryDirectory.appendingPathComponent("directe-\(UUID().uuidString).ipa") : nil
+        defer { if let export { try? FileManager.default.removeItem(at: export) } }
+        return await run(app.id, needsAccount: cert == nil, needsPairing: cert == nil || !direct) {
             var bundleID = "", name = ""
             var expires: Date?
             if let cert {
                 // Certificat importé : on garde l'identifiant de l'app déjà installée si le profil le permet.
                 let source = app.custom?.isEmpty == false ? try await self.customized(app) : app.ipaURL
-                let result = try await self.signCustom(source, cert: cert, keep: app.bundleID)
+                let result = try await self.signCustom(source, cert: cert, keep: app.bundleID, export: export)
                 bundleID = result.0
                 name = result.1
                 expires = parseISODate(result.2) ?? cert.expires
@@ -828,10 +868,11 @@ final class AppModel: ObservableObject {
                     self.append("Identifiant gardé : \(reuse) (au lieu de \(original))")
                     source = try await self.engine.prepareApp(app.ipaURL, bundleID: reuse)
                 }
-                let result = try await self.signAndInstall(source, reuse: reuse)
+                let result = try await self.signAndInstall(source, reuse: reuse, export: export)
                 bundleID = result.0
                 name = result.1
             }
+            if let export { try await self.deliverDirect(export, app: app, name: name, bundleID: bundleID, isTrial: cert == nil) }
             if let index = self.apps.firstIndex(where: { $0.id == app.id }) {
                 self.apps[index].bundleID = bundleID
                 if !name.isEmpty { self.apps[index].name = name }
@@ -1000,7 +1041,7 @@ final class AppModel: ObservableObject {
         let safe = name.replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-")
         let dest = FoundIPAStore.signedDirectory.appendingPathComponent("\(safe.isEmpty ? "App" : safe) (signée).ipa")
         try? FileManager.default.removeItem(at: dest)
-        let ok = await run(id, needsAccount: cert == nil) {
+        let ok = await run(id, needsAccount: cert == nil, needsPairing: cert == nil) {
             self.append("Signature de « \(name) » avec \(cert.map { "le certificat \($0.title)" } ?? "l'identifiant Apple") (sans installer)…")
             var source = source
             if let custom, custom.custom?.isEmpty == false { source = try await self.customized(custom) }
@@ -1054,13 +1095,19 @@ final class AppModel: ObservableObject {
     }()
 
     /// Vrai si le travail a réussi. `needsAccount` : faux pour un certificat importé.
-    func run(_ id: UUID, needsAccount: Bool = true, _ work: @escaping () async throws -> Void) async -> Bool {
+    /// `needsPairing` : faux quand rien ne passe par LocalDevVPN ni par le compte Apple.
+    func run(_ id: UUID, needsAccount: Bool = true, needsPairing: Bool = true, _ work: @escaping () async throws -> Void) async -> Bool {
         guard !isBusy else {
             append("Une autre opération est en cours : réessaie quand elle est finie.")
             lastError = "une autre opération est en cours"
             return false
         }
-        guard hasPairing else { append("Importe d'abord GPSLocal-iPhone.plist (Réglages)."); return false }
+        guard hasPairing || !needsPairing else {
+            lastError = String(localized: "Relie d'abord Solo à cet iPhone : Accueil › Pour commencer.")
+            append(lastError)
+            toolMessage = lastError
+            return false
+        }
         busyApp = id
         progress = 0
         let task = UIApplication.shared.beginBackgroundTask(withName: "install")
@@ -1091,6 +1138,8 @@ final class AppModel: ObservableObject {
     }
 
     var lastError = ""
+    /// Après un refus sans VPN : recommencer avec LocalDevVPN.
+    private var wantsVPN = false
 
     /// Refus passager d'Apple sur la session développeur (à réessayer après reconnexion).
     static func isSessionRefusal(_ error: Error) -> Bool {
@@ -1128,7 +1177,7 @@ final class AppModel: ObservableObject {
         guard let identity = CertificateStore.identity(cert) else {
             throw EngineError(message: "Certificat « \(cert.name) » introuvable : réimporte-le (Compte › Certificats importés).")
         }
-        return try await withTunnel(needed: export == nil) { pairing, port in
+        return try await withTunnel(needed: export == nil, pairingNeeded: export == nil) { pairing, port in
             try await self.engine.installCustom(ipa: ipa, identity: identity, bundleID: keep, pairing: pairing, ip: self.deviceIP,
                                                 port: port, prompts: self.makePrompts(), exportTo: export)
         }
@@ -1136,8 +1185,8 @@ final class AppModel: ObservableObject {
 
     /// Lance `work` avec le fichier d'appairage et le port Remote Pairing connu. Si le
     /// tunnel ne répond pas, le port a peut-être changé (redémarrage) : on cherche par Bonjour.
-    func withTunnel<T>(needed: Bool = true, _ work: (Data, UInt16) async throws -> T) async throws -> T {
-        guard let pairing = PairingStore.load() else { throw EngineError(message: "Fichier d'appairage absent.") }
+    func withTunnel<T>(needed: Bool = true, pairingNeeded: Bool = true, _ work: (Data, UInt16) async throws -> T) async throws -> T {
+        guard let pairing = PairingStore.load() ?? (pairingNeeded ? nil : Data()) else { throw EngineError(message: "Fichier d'appairage absent.") }
         // Sans Wi‑Fi, LocalDevVPN ne marche pas : inutile d'attendre, on le dit tout de suite.
         if needed, !WiFi.isConnected { throw EngineError(message: WiFi.required) }
         saveSettings()
@@ -1315,7 +1364,8 @@ final class AppModel: ObservableObject {
 
         var done: [String] = []
         for app in due {
-            guard await install(app) else {
+            // Toute seule, sans confirmation : seulement avec LocalDevVPN.
+            guard await install(app, direct: false) else {
                 lastAutoSummary = "Échec pour \(app.name) : \(lastError)"
                 Self.notify("Re-signature impossible", "\(app.name) : \(lastError)")
                 return false
@@ -1462,6 +1512,26 @@ final class AppModel: ObservableObject {
                 append("Recherche de mise à jour : \(error.localizedDescription)")
             }
         }
+    }
+
+    /// Versions de Solo publiées sur GitHub, la plus récente d'abord.
+    func soloVersions() async throws -> [AppUpdate] {
+        var request = URLRequest(url: URL(string: "https://api.github.com/repos/\(Self.repository)/releases?per_page=30")!)
+        request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+        request.timeoutInterval = 15
+        let (data, response) = try await URLSession.shared.data(for: request)
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard status == 200, let list = try JSONSerialization.jsonObject(with: data) as? [[String: Any]] else {
+            throw EngineError(message: "GitHub a répondu \(status)")
+        }
+        return list.compactMap { json -> AppUpdate? in
+            guard json["draft"] as? Bool != true, let tag = json["tag_name"] as? String,
+                  let asset = (json["assets"] as? [[String: Any]])?.first(where: { ($0["name"] as? String)?.lowercased().hasSuffix(".ipa") == true }),
+                  let link = asset["browser_download_url"] as? String, let url = URL(string: link), url.scheme == "https" else { return nil }
+            return AppUpdate(version: tag.trimmingCharacters(in: CharacterSet(charactersIn: "vV ")), notes: json["body"] as? String ?? "",
+                             ipaURL: url, pageURL: nil, size: (asset["size"] as? NSNumber)?.int64Value ?? 0)
+        }
+        .sorted { Self.isNewer($0.version, than: $1.version) }
     }
 
     /// Étape 1 : télécharge l'IPA (barre de progression) et vérifie que c'est Solo.

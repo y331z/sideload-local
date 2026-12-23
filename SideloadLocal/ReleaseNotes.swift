@@ -11,6 +11,13 @@ struct ReleaseNote: Identifiable {
 
 enum ReleaseNotes {
     static let all: [ReleaseNote] = [
+        ReleaseNote(version: "3.1.0",
+                    new: ["Installer sans VPN, même en données mobiles, pour les apps signées avec un certificat importé.",
+                          "Deux façons au choix : tout local (rien ne sort de l'iPhone) ou rapide (un site externe voit le nom de l'app, jamais l'app).",
+                          "Avec un compte Apple gratuit, « Essayer sans VPN » est dans le menu de chaque app. LocalDevVPN reste la méthode normale.",
+                          "« Pour commencer » : seulement les étapes utiles, cochées au fur et à mesure.",
+                          "Mises à jour › Autres versions : installe la version de Solo de ton choix."],
+                    fixes: []),
         ReleaseNote(version: "3.0.0",
                     new: ["Sideload Local devient Solo : une seule app, avec un accueil pour choisir ce que tu veux ouvrir.",
                           "GPS Local est intégré, avec le même fichier d'appairage. Tu peux reprendre tes lieux depuis l'ancienne app (GPS › Réglages).",

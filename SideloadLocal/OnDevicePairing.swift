@@ -208,7 +208,7 @@ private final class LocalNetworkProbe {
 
 /// Son muet joué pendant le jumelage, pour rester actif pendant qu'on est dans Réglages.
 /// Se mélange à la musique en cours, sans la couper.
-private final class SilentAudio {
+final class SilentAudio {
     private var player: AVAudioPlayer?
 
     func start() {
@@ -329,7 +329,7 @@ struct OnDevicePairingView: View {
     }
 
     /// Ouvre l'app Réglages (ou la page de l'app si iOS refuse le lien direct).
-    private static func openSettings() {
+    static func openSettings() {
         let fallback = URL(string: UIApplication.openSettingsURLString)!
         guard let url = URL(string: "App-Prefs:") else {
             UIApplication.shared.open(fallback)

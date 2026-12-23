@@ -13,6 +13,7 @@ pub mod jit;
 pub mod journal;
 pub mod local_pairing;
 pub mod location;
+pub mod web;
 pub mod tweaks;
 
 use tracing::{info, warn};
@@ -629,7 +630,7 @@ impl Engine {
     pub async fn sign_custom(
         &mut self,
         destination: Destination<'_>,
-        pairing: &DevicePairing,
+        udid: Option<&str>,
         ipa: PathBuf,
         identity: &custom::CustomIdentity,
         wanted_bundle_id: Option<&str>,
@@ -640,7 +641,7 @@ impl Engine {
             progress("Préparation…", 0.05);
             let app = prepare_app(&ipa, &self.data_dir, None)?;
             progress("Signature…", 0.15);
-            let bundle_id = custom::sign_app_dir(&app, identity, wanted_bundle_id, Some(&pairing.udid))?;
+            let bundle_id = custom::sign_app_dir(&app, identity, wanted_bundle_id, udid)?;
             let (_, name) = read_bundle_info(&app);
             deliver(destination, &app, &progress).await?;
             Ok(InstalledApp { bundle_id, name, expires: custom::profile_expiration(&identity.profile).unwrap_or_default() })

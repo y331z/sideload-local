@@ -17,7 +17,7 @@ Les outils marchent tels quels. Pour le **Sideload** et le **GPS** :
 | iPhone | iOS 17 ou plus récent, **Mode développeur** activé (Réglages › Confidentialité et sécurité › Mode développeur) |
 | **LocalDevVPN** | ([code source](https://github.com/jkcoxson/LocalDevVPN)) Crée le tunnel `10.7.0.1` qui permet à l'app de parler à l'iPhone, en Wi‑Fi seulement. Il n'est plus proposé sur l'App Store : si tu l'as déjà eu, il se retélécharge depuis tes achats. |
 | Fichier d'appairage | `GPSLocal-iPhone.plist`, le même pour le Sideload et le GPS. Il se crée **une seule fois** : dans l'app sur iOS 27 ou plus, sinon sur un Mac ou un PC avec [`gpslocal-pair`](https://github.com/y331z/gps-local#2-obtenir-le-fichier-gpslocal-iphoneplist). |
-| Un identifiant Apple | Pour le Sideload. Gratuit suffit ; un compte secondaire est conseillé. |
+| Un identifiant Apple | Pour le Sideload. Gratuit suffit ; un compte secondaire est conseillé. Pas nécessaire avec un certificat importé. |
 | [Sideloadly](https://sideloadly.io) ou AltStore | **Une seule fois**, pour installer Solo (l'IPA n'est pas signée). |
 
 ## Installation
@@ -32,6 +32,8 @@ Les outils marchent tels quels. Pour le **Sideload** et le **GPS** :
 4. **Sideload › Compte** : connecte-toi avec ton identifiant Apple.
 5. Allume **LocalDevVPN**.
 
+L'écran **Pour commencer** de l'accueil te guide. Avec un certificat importé, les étapes 3 à 5 ne sont pas nécessaires pour installer des apps.
+
 ## Sideload
 
 - **Ajouter une app** : bouton **+** dans l'onglet Apps, ou « Ouvrir avec Solo » depuis Fichiers ou Safari sur un fichier `.ipa`.
@@ -44,6 +46,21 @@ Les outils marchent tels quels. Pour le **Sideload** et le **GPS** :
 - **Re-signature automatique** (Réglages) : tes apps, puis Solo lui-même, sont re-signées toutes seules avant d'expirer. Voir ci-dessous.
 - **Compte › Identifiants d'app** et **Compte › Certificats** : voir et gérer ce qu'Apple a enregistré sur ton compte. **Compte › Certificats importés** : tes certificats `.p12`.
 - **Journal** (réglages de Solo) : tout ce que fait l'app, à partager en cas de problème. Il ne contient ni mot de passe ni jeton.
+
+### Installer sans VPN
+
+Avec un **certificat importé**, iOS vient chercher l'app signée directement dans l'iPhone : pas besoin de LocalDevVPN ni de Wi‑Fi. À la première installation, choisis :
+
+| | Tout local | Rapide |
+|---|---|---|
+| À préparer | Un certificat à installer et à approuver, une seule fois | Rien |
+| Ce qui sort de l'iPhone | Rien | Le nom, l'identifiant et la version de l'app, vus par le site `api.palera.in` (ou le tien) |
+
+- Le certificat de « Tout local » est créé sur ton iPhone et ne vaut que pour `localhost`. Pour le retirer : Réglages › Général › VPN et gestion de l'appareil.
+- Tu as un site chez Cloudflare Pages ? [`docs/serveur/functions/manifest.js`](docs/serveur/functions/manifest.js) remplace le site externe.
+- iOS ne dit pas à Solo si l'app est bien installée : Solo te le demande.
+- Mettre à jour ou re-signer **Solo lui-même**, la re-signature automatique, le GPS et JIT passent toujours par LocalDevVPN.
+- Avec un **compte Apple gratuit**, utilise LocalDevVPN. « Essayer sans VPN » est proposé, mais iOS le refuse sans doute.
 
 ### Re-signature automatique
 
@@ -138,6 +155,14 @@ Structure :
 - `Vendor/isideload/` : [isideload](https://github.com/nab138/isideload) (MIT), avec une connexion anisette plus robuste.
 
 ## Nouveautés
+
+### 3.1.0
+
+- **Installer sans VPN**, même en données mobiles, pour les apps signées avec un certificat importé. iOS demande une confirmation à chaque installation.
+- **Deux façons au choix**, changeables dans Sideload › Réglages › Serveur d'installation : **tout local** (rien ne sort de l'iPhone, avec un certificat à installer une fois) ou **rapide** (rien à préparer ; un site externe voit le nom, l'identifiant et la version de l'app, jamais l'app).
+- **Compte Apple gratuit** : LocalDevVPN reste la méthode normale. « Essayer sans VPN » est dans le menu de chaque app, mais iOS le refuse sans doute.
+- **Pour commencer** : un écran avec seulement les étapes utiles, cochées au fur et à mesure.
+- **Autres versions** (Mises à jour) : installe la version de Solo de ton choix.
 
 ### 3.0.0
 

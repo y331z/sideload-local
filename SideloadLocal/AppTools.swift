@@ -34,7 +34,7 @@ extension AppModel {
     @discardableResult
     private func runBatch(title: String, _ list: [SideloadedApp], _ work: (SideloadedApp) async -> Bool) async -> Bool {
         guard batch == nil, !isBusy else { return false }
-        guard WiFi.isConnected else { wifiPrompt = WiFiPrompt(queued: nil); return false }
+        guard WiFi.isConnected || list.allSatisfy({ usesDirect(certificate(for: $0)) }) else { wifiPrompt = WiFiPrompt(queued: nil); return false }
         guard !list.isEmpty else { return true }
         UIApplication.shared.isIdleTimerDisabled = true
         defer { UIApplication.shared.isIdleTimerDisabled = false }
