@@ -55,5 +55,7 @@ struct SigningActivity: ActivityAttributes {
         var progress: Double
         /// « 2 sur 5 » pendant « Tout mettre à jour », sinon vide.
         var count: String
+        /// Jumelage : code à taper dans Réglages (vide : où aller). nil : pas un jumelage.
+        var code: String? = nil
     }
 }

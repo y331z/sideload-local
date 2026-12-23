@@ -391,7 +391,7 @@ final class AppModel: ObservableObject {
         } catch { append("Erreur : \(error.localizedDescription)") }
     }
 
-    /// Fichier créé sur l'iPhone (écran « Créer le fichier »).
+    /// Fichier créé sur l'iPhone (écran « Relier cet iPhone »).
     func savePairing(_ data: Data) throws {
         try PairingStore.save(data)
         pairingChanged("Fichier d'appairage créé sur l'iPhone.")
@@ -1227,7 +1227,7 @@ final class AppModel: ObservableObject {
             append("→ Les serveurs d'Apple sont momentanément indisponibles (erreur 503). Solo a déjà réessayé plusieurs fois : réessaie dans quelques minutes.")
             loggedIn = false
         } else if text.contains("Vérification de l'appairage") {
-            append("→ L'iPhone ne fait plus confiance à ce fichier d'appairage (réinitialisation, mise à jour, autre ordinateur). Recrée-le : Réglages de Solo › Créer le fichier sur cet iPhone (iOS 27 ou plus), ou avec gpslocal-pair sur un Mac ou un PC.")
+            append("→ L'iPhone ne fait plus confiance à ce fichier d'appairage (réinitialisation, mise à jour, autre ordinateur). Recrée-le : Réglages de Solo › Relier cet iPhone avec un code (iOS 27 ou plus), ou avec gpslocal-pair sur un Mac ou un PC.")
         } else if text.contains("-20970") || text.contains("-22406") {
             append("→ Apple refuse l'identifiant ou le mot de passe. Vérifie le mot de passe (pas un mot de passe d'app) et l'adresse e-mail complète.")
             loggedIn = false

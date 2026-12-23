@@ -114,30 +114,69 @@ struct SigningLiveActivity: Widget {
         ActivityConfiguration(for: SigningActivity.self) { context in
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
-                    Label(context.state.appName, systemImage: "arrow.down.app.fill").font(.headline).lineLimit(1)
+                    Label(context.state.appName, systemImage: symbol(context.state)).font(.headline).lineLimit(1)
                     Spacer()
                     Text(context.state.count).font(.caption).foregroundStyle(.secondary)
                 }
-                ProgressView(value: context.state.progress) { Text(context.state.step).font(.caption) }
+                if let code = context.state.code {
+                    PairingCode(code: code, step: context.state.step)
+                } else {
+                    ProgressView(value: context.state.progress) { Text(context.state.step).font(.caption) }
+                }
             }
             .padding()
         } dynamicIsland: { context in
             DynamicIsland {
-                DynamicIslandExpandedRegion(.leading) { Image(systemName: "arrow.down.app.fill").font(.title2) }
-                DynamicIslandExpandedRegion(.trailing) { Text(context.state.progress, format: .percent.precision(.fractionLength(0))).monospacedDigit() }
+                DynamicIslandExpandedRegion(.leading) { Image(systemName: symbol(context.state)).font(.title2) }
+                DynamicIslandExpandedRegion(.trailing) {
+                    if context.state.code == nil { Text(context.state.progress, format: .percent.precision(.fractionLength(0))).monospacedDigit() }
+                }
                 DynamicIslandExpandedRegion(.center) { Text(context.state.appName).font(.headline).lineLimit(1) }
                 DynamicIslandExpandedRegion(.bottom) {
-                    ProgressView(value: context.state.progress) {
-                        Text([context.state.count, context.state.step].filter { !$0.isEmpty }.joined(separator: " · ")).font(.caption)
+                    if let code = context.state.code {
+                        PairingCode(code: code, step: context.state.step)
+                    } else {
+                        ProgressView(value: context.state.progress) {
+                            Text([context.state.count, context.state.step].filter { !$0.isEmpty }.joined(separator: " · ")).font(.caption)
+                        }
                     }
                 }
             } compactLeading: {
-                Image(systemName: "arrow.down.app.fill")
+                Image(systemName: symbol(context.state))
             } compactTrailing: {
-                Text(context.state.progress, format: .percent.precision(.fractionLength(0))).monospacedDigit()
+                if let code = context.state.code {
+                    if code.isEmpty { Image(systemName: "ellipsis") } else { Text(code).font(.headline.monospacedDigit()) }
+                } else {
+                    Text(context.state.progress, format: .percent.precision(.fractionLength(0))).monospacedDigit()
+                }
             } minimal: {
-                ProgressView(value: context.state.progress).progressViewStyle(.circular)
+                if context.state.code == nil {
+                    ProgressView(value: context.state.progress).progressViewStyle(.circular)
+                } else {
+                    Image(systemName: symbol(context.state))
+                }
             }
         }
+    }
+
+    private func symbol(_ state: SigningActivity.ContentState) -> String {
+        state.code == nil ? "arrow.down.app.fill" : "link"
+    }
+}
+
+/// Jumelage : où aller dans Réglages, puis le code à taper.
+struct PairingCode: View {
+    let code: String
+    let step: String
+
+    var body: some View {
+        VStack(spacing: 4) {
+            if !code.isEmpty {
+                Text(code).font(.system(size: 36, weight: .bold, design: .rounded)).monospacedDigit().tracking(6)
+                    .accessibilityLabel(code.map { String($0) }.joined(separator: " "))
+            }
+            Text(step).font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
+        }
+        .frame(maxWidth: .infinity)
     }
 }

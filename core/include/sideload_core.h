@@ -65,6 +65,8 @@ char *sl_archive(const char *dir, const char *archive, bool unzip);
 typedef struct LpHost LpHost;
 LpHost *lp_host_new(const char *name, char **out);
 char *lp_host_accept(const LpHost *host, uint32_t timeout_seconds, char **out_plist);
+// Code à taper dans Réglages, ou NULL tant qu'iOS n'en demande pas.
+char *lp_host_code(const LpHost *host);
 void lp_host_cancel(const LpHost *host);
 void lp_host_free(LpHost *host);
 void lp_string_free(char *text);

@@ -286,6 +286,8 @@ enum LiveProgress {
         }
     }
 
+    static var isAvailable: Bool { ActivityAuthorizationInfo().areActivitiesEnabled }
+
     static func end() {
         guard let current = activity else { return }
         activity = nil

@@ -11,6 +11,7 @@
 use std::{
     ffi::{CStr, CString, c_char},
     net::{Ipv4Addr, TcpListener},
+    sync::{Arc, Mutex},
     time::Duration,
 };
 
@@ -20,8 +21,8 @@ use tokio::{net::TcpStream, sync::Notify};
 /// Port habituel du service Remote Pairing (retrouvé par Bonjour s'il change).
 const REMOTE_PAIRING_PORT: u64 = 49152;
 
-/// Une connexion qui n'avance plus ne doit pas bloquer les suivantes (iOS peut demander le code).
-const PAIR_TIMEOUT: Duration = Duration::from_secs(90);
+/// Une connexion qui n'avance plus ne doit pas bloquer les suivantes. Compte le temps de taper le code.
+const PAIR_TIMEOUT: Duration = Duration::from_secs(180);
 
 /// Un jumelage en attente : prise d'écoute, identité de l'app et signal d'annulation.
 pub struct LpHost {
@@ -29,6 +30,8 @@ pub struct LpHost {
     file: RpPairingFile,
     info: PairableHostInfo,
     cancel: Notify,
+    /// Code à taper dans Réglages, le temps d'un essai (sinon vide).
+    code: Arc<Mutex<String>>,
 }
 
 impl LpHost {
@@ -39,8 +42,9 @@ impl LpHost {
         let file = RpPairingFile::generate(name);
         // iOS n'affiche que des ordinateurs : il faut un modèle de Mac.
         let mut info = PairableHostInfo::generate(name, "Mac17,7");
-        info.allows_pinless_pairing = true;
-        Ok(Self { listener, file, info, cancel: Notify::new() })
+        // Un code au hasard à chaque essai, affiché par l'app, au lieu de 000000.
+        info.allows_pinless_pairing = false;
+        Ok(Self { listener, file, info, cancel: Notify::new(), code: Arc::default() })
     }
 
     /// Ce que Swift doit annoncer : « port », « identifiant », puis « clé\tvaleur » (TXT).
@@ -86,8 +90,11 @@ impl LpHost {
     async fn pair(&self, stream: TcpStream) -> Result<String, String> {
         let mut file = self.file.clone();
         let mut host = PairableHost::new(RpPairingSocket::new_device(stream), self.info.clone());
-        let peer = tokio::time::timeout(PAIR_TIMEOUT, host.accept(&mut file, |_| async {}))
-            .await
+        let code = self.code.clone();
+        let show = |pin: String| async move { *code.lock().unwrap() = pin };
+        let result = tokio::time::timeout(PAIR_TIMEOUT, host.accept(&mut file, show)).await;
+        self.code.lock().unwrap().clear();
+        let peer = result
             .map_err(|_| "l'iPhone n'a pas terminé l'échange.".to_string())?
             .map_err(|e| format!("{e:?}"))?;
         pairing_plist(&peer.remotepairing_udid, file.to_bytes())
@@ -170,6 +177,13 @@ pub unsafe extern "C" fn lp_host_accept(host: *const LpHost, timeout_seconds: u3
     }
 }
 
+/// Code à taper dans Réglages (à libérer avec lp_string_free), ou NULL si iOS n'en demande pas.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn lp_host_code(host: *const LpHost) -> *mut c_char {
+    let code = unsafe { host.as_ref() }.map(|h| h.code.lock().unwrap().clone()).unwrap_or_default();
+    if code.is_empty() { std::ptr::null_mut() } else { c_string(code) }
+}
+
 /// Interrompt lp_host_accept depuis un autre fil.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn lp_host_cancel(host: *const LpHost) {
@@ -229,7 +243,7 @@ mod tests {
     }
 
     /// Joue le rôle de l'iPhone : poignée de main, puis échange de clés complet.
-    async fn fake_iphone(port: u16) -> Result<RpPairingFile, String> {
+    async fn fake_iphone(port: u16, code: Arc<Mutex<String>>) -> Result<RpPairingFile, String> {
         let mut s = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).await.map_err(|e| e.to_string())?;
         let hello = br#"{"message":{"plain":{"_0":{"request":{"_0":{"handshake":{"_0":{"hostOptions":{"attemptPairVerify":false},"wireProtocolVersion":26}}}}}}},"originatedBy":"host","sequenceNumber":0}"#;
         s.write_all(b"RPPairing").await.unwrap();
@@ -239,10 +253,21 @@ mod tests {
         s.read_exact(&mut head).await.map_err(|e| e.to_string())?;
         let mut body = vec![0u8; u16::from_be_bytes([head[9], head[10]]) as usize];
         s.read_exact(&mut body).await.unwrap();
-        assert!(String::from_utf8_lossy(&body).contains("\"allowsPinlessPairing\":true"));
+        assert!(String::from_utf8_lossy(&body).contains("\"allowsPinlessPairing\":false"));
         let mut file = RpPairingFile::generate("iPhone de test");
         let mut client = RemotePairingClient::new(RpPairingSocket::new(s), "iPhone de test");
-        client.pair(&mut file, || async { "000000".to_string() }).await.map_err(|e| format!("{e:?}"))?;
+        let read = || async {
+            // L'utilisateur recopie le code affiché par l'app.
+            loop {
+                let shown = code.lock().unwrap().clone();
+                if !shown.is_empty() {
+                    assert!(shown.len() == 6 && shown.chars().all(|c| c.is_ascii_digit()), "{shown}");
+                    return shown;
+                }
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        };
+        client.pair(&mut file, read).await.map_err(|e| format!("{e:?}"))?;
         Ok(file)
     }
 
@@ -253,7 +278,7 @@ mod tests {
     async fn echange_de_cles_complet() {
         let host = LpHost::new("Sideload Local").unwrap();
         let port = host.listener.local_addr().unwrap().port();
-        let phone = tokio::spawn(fake_iphone(port));
+        let phone = tokio::spawn(fake_iphone(port, host.code.clone()));
         match host.accept(Duration::from_secs(5)).await {
             Ok(xml) => {
                 let phone_file = phone.await.unwrap().unwrap();
@@ -267,6 +292,8 @@ mod tests {
             }
             Err(e) => assert!(e.contains("remotepairing_udid"), "{e}"),
         }
+        // Le code ne sert qu'une fois.
+        assert!(host.code.lock().unwrap().is_empty());
     }
 
     #[test]

@@ -268,11 +268,8 @@
 "Le téléchargement marche en données mobiles, mais l'installation demande le Wi‑Fi." = "Downloading works on mobile data, but installing needs Wi‑Fi.";
 "LocalDevVPN ne marche qu'en Wi‑Fi. Connecte l'iPhone à un réseau Wi‑Fi, puis réessaie." = "LocalDevVPN only works on Wi‑Fi. Connect the iPhone to a Wi‑Fi network, then try again.";
 "En attente du Wi‑Fi : la re-signature se fera dès que l'iPhone sera en Wi‑Fi." = "Waiting for Wi‑Fi: re-signing will happen as soon as the iPhone is on Wi‑Fi.";
-"Créer le fichier sur cet iPhone" = "Create the file on this iPhone";
-"Créer le fichier" = "Create the file";
 "Touche « Commencer » et accepte l'accès au réseau local si iOS le demande." = "Tap “Start” and allow local network access if iOS asks.";
 "Ouvre Réglages › Confidentialité et sécurité › Mode développeur." = "Open Settings › Privacy & Security › Developer Mode.";
-"Touche « %@ » dans la liste des ordinateurs à jumeler et accepte. Si un code est demandé : 000000." = "Tap “%@” in the list of computers to pair with and accept. If a code is requested: 000000.";
 "Reviens ici : le fichier est enregistré tout seul." = "Come back here: the file is saved automatically.";
 "Le Mode développeur doit être activé. Laisse l'app ouverte en arrière-plan pendant l'opération." = "Developer Mode must be on. Keep the app open in the background during the process.";
 "Connecte-toi à un réseau Wi‑Fi : sans lui, l'iPhone peut ne pas trouver l'app." = "Connect to a Wi‑Fi network: without it, the iPhone may not find the app.";
@@ -756,3 +753,10 @@
 "Relie d'abord Solo à cet iPhone : Accueil › Pour commencer." = "Link Solo to this iPhone first: Home › Get started.";
 "Installer une app sans VPN" = "Install an app without VPN";
 "Installer ou re-signer avec LocalDevVPN" = "Install or re-sign with LocalDevVPN";
+"Relier cet iPhone avec un code" = "Link this iPhone with a code";
+"Relier cet iPhone" = "Link this iPhone";
+"Relier %@" = "Link %@";
+"Code : %@" = "Code: %@";
+"Tape ce code dans Réglages." = "Enter this code in Settings.";
+"Réglages › Confidentialité et sécurité › Mode développeur › « %@ »" = "Settings › Privacy & Security › Developer Mode › “%@”";
+"Touche « %@ » dans la liste des ordinateurs à jumeler et tape le code affiché en haut de l'écran." = "Tap “%@” in the list of computers to pair and enter the code shown at the top of the screen.";

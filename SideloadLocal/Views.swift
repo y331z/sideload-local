@@ -855,7 +855,7 @@ struct SoloSettingsView: View {
                 }
                 Section {
                     if OnDevicePairing.isSupported {
-                        NavigationLink("Créer le fichier sur cet iPhone") {
+                        NavigationLink("Relier cet iPhone avec un code") {
                             OnDevicePairingView(name: "Solo", replacing: model.hasPairing) { try model.savePairing($0) }
                         }
                     }

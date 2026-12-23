@@ -11,6 +11,9 @@ struct ReleaseNote: Identifiable {
 
 enum ReleaseNotes {
     static let all: [ReleaseNote] = [
+        ReleaseNote(version: "3.1.1",
+                    new: ["Relier l'iPhone sans ordinateur : Solo affiche un code dans la Dynamic Island, à taper dans Réglages (iOS 27 ou plus)."],
+                    fixes: []),
         ReleaseNote(version: "3.1.0",
                     new: ["Installer sans VPN, même en données mobiles, pour les apps signées avec un certificat importé.",
                           "Deux façons au choix : tout local (rien ne sort de l'iPhone) ou rapide (un site externe voit le nom de l'app, jamais l'app).",

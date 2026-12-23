@@ -27,7 +27,11 @@ final class OnDevicePairing: ObservableObject {
 
     @Published private(set) var phase: Phase = .idle
 
+    /// Code à taper dans Réglages, quand iOS le demande.
+    @Published private(set) var code: String?
+
     private var host: OpaquePointer?
+    private var codeWatch: Task<Void, Never>?
     private var attempt = UUID()
     private var advertiser: BonjourAdvertiser?
     private var probe: LocalNetworkProbe?
@@ -95,6 +99,8 @@ final class OnDevicePairing: ObservableObject {
         self.advertiser = advertiser
         advertiser.start()
 
+        showActivity(name)
+        watchCode(created, name: name)
         let timeout = Self.timeout
         DispatchQueue.global(qos: .userInitiated).async {
             var plist: UnsafeMutablePointer<CChar>?
@@ -107,7 +113,7 @@ final class OnDevicePairing: ObservableObject {
     }
 
     private func finish(_ finished: OpaquePointer, id: UUID, error: String?, data: Data?, save: (Data) throws -> Void) {
-        if host == finished { host = nil }
+        if host == finished { host = nil; codeWatch?.cancel() }
         lp_host_free(finished)
         guard attempt == id else { return } // annulé entre-temps
         stopServices()
@@ -123,7 +129,37 @@ final class OnDevicePairing: ObservableObject {
         }
     }
 
+    /// Affiche le code dès qu'iOS le demande : l'utilisateur est alors dans Réglages.
+    private func watchCode(_ watched: OpaquePointer, name: String) {
+        codeWatch?.cancel()
+        codeWatch = Task { [weak self] in
+            while !Task.isCancelled {
+                // `host` est remis à nil avant d'être libéré, sur ce même fil.
+                guard let self, self.host == watched else { return }
+                let now = Self.take(lp_host_code(watched))
+                if now != self.code {
+                    self.code = now
+                    self.showActivity(name)
+                    if let now, !LiveProgress.isAvailable {
+                        AppModel.notify(String(localized: "Code : \(now)"), String(localized: "Tape ce code dans Réglages."))
+                    }
+                }
+                try? await Task.sleep(for: .milliseconds(300))
+            }
+        }
+    }
+
+    private func showActivity(_ name: String) {
+        let step = code == nil ? String(localized: "Réglages › Confidentialité et sécurité › Mode développeur › « \(name) »")
+                               : String(localized: "Tape ce code dans Réglages.")
+        LiveProgress.show(.init(appName: String(localized: "Relier \(name)"), step: step, progress: 0, count: "", code: code ?? ""))
+    }
+
     private func stopServices() {
+        codeWatch?.cancel()
+        codeWatch = nil
+        code = nil
+        LiveProgress.end()
         advertiser?.stop()
         advertiser = nil
         silence.stop()
@@ -261,7 +297,7 @@ struct OnDevicePairingView: View {
             Section {
                 step(1, "Touche « Commencer » et accepte l'accès au réseau local si iOS le demande.")
                 step(2, "Ouvre Réglages › Confidentialité et sécurité › Mode développeur.")
-                step(3, "Touche « \(name) » dans la liste des ordinateurs à jumeler et accepte. Si un code est demandé : 000000.")
+                step(3, "Touche « \(name) » dans la liste des ordinateurs à jumeler et tape le code affiché en haut de l'écran.")
                 step(4, "Reviens ici : le fichier est enregistré tout seul.")
             } footer: {
                 Text("Le Mode développeur doit être activé. Laisse l'app ouverte en arrière-plan pendant l'opération.")
@@ -283,7 +319,7 @@ struct OnDevicePairingView: View {
                 }
             }
         }
-        .navigationTitle("Créer le fichier")
+        .navigationTitle("Relier cet iPhone")
         .navigationBarTitleDisplayMode(.inline)
         .onChange(of: pairing.phase) { _, phase in
             if phase == .done { shared = PairingStore.copyToShare() }
@@ -301,7 +337,16 @@ struct OnDevicePairingView: View {
         case .permission:
             progress("Autorisation du réseau local…")
         case .waiting:
-            progress("En attente de l'iPhone…")
+            if let code = pairing.code {
+                VStack(spacing: 6) {
+                    Text(code).font(.system(size: 44, weight: .bold, design: .rounded)).monospacedDigit().tracking(8)
+                        .accessibilityLabel(code.map { String($0) }.joined(separator: " "))
+                    Text("Tape ce code dans Réglages.").foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity)
+            } else {
+                progress("En attente de l'iPhone…")
+            }
             Button("Ouvrir Réglages", action: Self.openSettings)
             Button("Annuler", role: .cancel) { pairing.cancel() }
         case .done:

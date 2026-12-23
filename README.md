@@ -28,7 +28,7 @@ Les outils marchent tels quels. Pour le **Sideload** et le **GPS** :
 
 1. Télécharge **`SideloadLocal.ipa`** depuis la [dernière release](../../releases/latest).
 2. Installe-la avec Sideloadly (ou AltStore), puis sur l'iPhone : Réglages › Général › VPN et gestion de l'appareil › fais confiance à ton identifiant Apple.
-3. Dans les réglages de Solo (en haut à droite de l'accueil) : **Créer le fichier sur cet iPhone** (iOS 27 ou plus), ou importe `GPSLocal-iPhone.plist`.
+3. Dans les réglages de Solo (en haut à droite de l'accueil) : **Relier cet iPhone avec un code** (iOS 27 ou plus), ou importe `GPSLocal-iPhone.plist`.
 4. **Sideload › Compte** : connecte-toi avec ton identifiant Apple.
 5. Allume **LocalDevVPN**.
 
@@ -155,6 +155,10 @@ Structure :
 - `Vendor/isideload/` : [isideload](https://github.com/nab138/isideload) (MIT), avec une connexion anisette plus robuste.
 
 ## Nouveautés
+
+### 3.1.1
+
+- **Relier l'iPhone sans ordinateur, avec un code** (iOS 27 ou plus) : Solo apparaît comme un ordinateur dans Réglages › Confidentialité et sécurité › Mode développeur, et affiche le code à taper dans la Dynamic Island et sur l'écran verrouillé.
 
 ### 3.1.0
 
