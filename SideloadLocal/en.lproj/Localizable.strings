@@ -760,3 +760,9 @@
 "Tape ce code dans Réglages." = "Enter this code in Settings.";
 "Réglages › Confidentialité et sécurité › Mode développeur › « %@ »" = "Settings › Privacy & Security › Developer Mode › “%@”";
 "Touche « %@ » dans la liste des ordinateurs à jumeler et tape le code affiché en haut de l'écran." = "Tap “%@” in the list of computers to pair and enter the code shown at the top of the screen.";
+"Choisir des favoris" = "Choose favorites";
+"Modifier" = "Edit";
+"Retirer des favoris" = "Remove from favorites";
+"Ajouter aux favoris" = "Add to favorites";
+"Autres outils" = "Other tools";
+"Touche un outil ci-dessous pour le mettre tout en haut de l'accueil." = "Tap a tool below to put it at the very top of the home screen.";

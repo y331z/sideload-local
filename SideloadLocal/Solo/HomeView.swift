@@ -62,11 +62,16 @@ struct HomeView: View {
     @ObservedObject private var gps = GPSModel.shared
     @ScaledMetric(relativeTo: .subheadline) private var tileWidth = 96.0
     @State private var settingUp = false
+    @State private var editing = false
+    @AppStorage(FavoriteTools.key) private var favorites = ""
 
     var body: some View {
+        let chosen = FavoriteTools.read(favorites)
+        let others = SoloTool.tools.filter { !chosen.contains($0) }
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 32) {
+                    if !chosen.isEmpty { section("Favoris", chosen, editable: true) }
                     VStack(spacing: 12) {
                         if let update = model.latestKnownUpdate {
                             NoticeRow(text: "Solo \(update.version) est disponible", symbol: "arrow.down.circle.fill", tint: .green) { model.openUpdates() }
@@ -77,17 +82,13 @@ struct HomeView: View {
                         SideloadCard()
                         GPSCard(gps: gps)
                     }
-                    VStack(alignment: .leading, spacing: 16) {
-                        Text("Outils").font(.title2.bold()).accessibilityAddTraits(.isHeader)
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: tileWidth), spacing: 12, alignment: .top)], spacing: 22) {
-                            ForEach(SoloTool.tools) { ToolTile(tool: $0) }
-                        }
-                    }
+                    if !others.isEmpty { section("Outils", others, editable: chosen.isEmpty) }
                 }
                 .padding(.horizontal, 20)
                 .padding(.top, 8)
                 .padding(.bottom, 32)
             }
+            .sheet(isPresented: $editing) { FavoritesView() }
             .background(Color(.systemGroupedBackground))
             .navigationTitle("Solo")
             .navigationDestination(isPresented: $settingUp) { SetupView() }
@@ -99,23 +100,113 @@ struct HomeView: View {
             }
         }
     }
+
+    private func section(_ title: LocalizedStringKey, _ tools: [SoloTool], editable: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(title).font(.title2.bold()).accessibilityAddTraits(.isHeader)
+                Spacer()
+                if editable {
+                    Button { editing = true } label: { Text(favorites.isEmpty ? "Choisir des favoris" : "Modifier") }
+                        .font(.subheadline)
+                }
+            }
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: tileWidth), spacing: 12, alignment: .top)], spacing: 22) {
+                ForEach(tools) { tool in
+                    ToolTile(tool: tool)
+                        .contextMenu {
+                            if FavoriteTools.read(favorites).contains(tool) {
+                                Button { toggle(tool) } label: { Label("Retirer des favoris", systemImage: "star.slash") }
+                            } else {
+                                Button { toggle(tool) } label: { Label("Ajouter aux favoris", systemImage: "star") }
+                            }
+                        }
+                }
+            }
+        }
+    }
+
+    private func toggle(_ tool: SoloTool) {
+        withAnimation(.easeOut(duration: 0.25)) { favorites = FavoriteTools.toggling(tool, in: favorites) }
+    }
 }
 
-/// Icône d'un module, dessinée comme une icône d'app.
+/// Choisir et ranger les outils favoris.
+private struct FavoritesView: View {
+    @Environment(\.dismiss) private var dismiss
+    @AppStorage(FavoriteTools.key) private var favorites = ""
+
+    var body: some View {
+        let chosen = FavoriteTools.read(favorites)
+        let others = SoloTool.tools.filter { !chosen.contains($0) }
+        NavigationStack {
+            List {
+                Section {
+                    ForEach(chosen) { tool in row(tool) }
+                        .onMove { from, to in
+                            var list = chosen
+                            list.move(fromOffsets: from, toOffset: to)
+                            favorites = FavoriteTools.write(list)
+                        }
+                        .onDelete { indexes in
+                            var list = chosen
+                            list.remove(atOffsets: indexes)
+                            favorites = FavoriteTools.write(list)
+                        }
+                } header: { Text("Favoris") } footer: {
+                    if chosen.isEmpty { Text("Touche un outil ci-dessous pour le mettre tout en haut de l'accueil.") }
+                }
+                if !others.isEmpty {
+                    Section("Autres outils") {
+                        ForEach(others) { tool in
+                            Button { favorites = FavoriteTools.toggling(tool, in: favorites) } label: {
+                                HStack {
+                                    row(tool)
+                                    Spacer()
+                                    Image(systemName: "plus.circle.fill").font(.title3).foregroundStyle(.green)
+                                }
+                            }
+                            .accessibilityHint("Ajouter aux favoris")
+                        }
+                    }
+                }
+            }
+            .environment(\.editMode, .constant(.active))
+            .navigationTitle("Favoris")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { Button("OK") { dismiss() }.fontWeight(.semibold) }
+        }
+        .presentationDetents([.medium, .large])
+    }
+
+    private func row(_ tool: SoloTool) -> some View {
+        HStack(spacing: 12) {
+            ToolIcon(tool: tool, size: 36)
+            Text(tool.title).foregroundStyle(Color.primary)
+        }
+    }
+}
+
+/// Icône d'un module : une vraie icône d'app (Icons/Tool-….png).
 struct ToolIcon: View {
     let tool: SoloTool
     var size = 60.0
 
     var body: some View {
-        RoundedRectangle(cornerRadius: size * 0.225, style: .continuous)
-            .fill(tool.color)
-            .frame(width: size, height: size)
-            .overlay {
-                Image(systemName: tool.symbol)
-                    .font(.system(size: size * 0.44, weight: .semibold))
-                    .foregroundStyle(.white)
+        let shape = RoundedRectangle(cornerRadius: size * 0.225, style: .continuous)
+        Group {
+            if let image = UIImage(named: "Tool-\(tool.rawValue)") {
+                Image(uiImage: image).resizable()
+            } else {
+                Image(systemName: tool.symbol).font(.system(size: size * 0.44, weight: .semibold)).foregroundStyle(.white)
+                    .frame(width: size, height: size).background(tool.color)
             }
-            .accessibilityHidden(true)
+        }
+        .frame(width: size, height: size)
+        .clipShape(shape)
+        // Bord fin : les icônes claires restent visibles sur fond clair, les sombres sur fond sombre.
+        .overlay { shape.strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.5) }
+        .accessibilityHidden(true)
     }
 }
 

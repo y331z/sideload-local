@@ -52,6 +52,26 @@ enum SoloTool: String, CaseIterable, Identifiable, Hashable {
     }
 }
 
+/// Outils mis en haut de l'accueil, dans l'ordre choisi (« photos,codes »).
+enum FavoriteTools {
+    static let key = "favoriteTools"
+
+    static func read(_ text: String) -> [SoloTool] {
+        var list: [SoloTool] = []
+        for name in text.split(separator: ",") {
+            if let tool = SoloTool(rawValue: String(name)), SoloTool.tools.contains(tool), !list.contains(tool) { list.append(tool) }
+        }
+        return list
+    }
+
+    static func write(_ tools: [SoloTool]) -> String { tools.map(\.rawValue).joined(separator: ",") }
+
+    static func toggling(_ tool: SoloTool, in text: String) -> String {
+        let list = read(text)
+        return write(list.contains(tool) ? list.filter { $0 != tool } : list + [tool])
+    }
+}
+
 enum SoloScreen: Hashable {
     case home, settings, tool(SoloTool)
 }
