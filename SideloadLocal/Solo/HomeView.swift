@@ -204,8 +204,11 @@ struct ToolIcon: View {
         }
         .frame(width: size, height: size)
         .clipShape(shape)
-        // Bord fin : les icônes claires restent visibles sur fond clair, les sombres sur fond sombre.
-        .overlay { shape.strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.5) }
+        // Reflet sur le bord, comme le verre des icônes d'iOS.
+        .overlay {
+            shape.strokeBorder(LinearGradient(colors: [.white.opacity(0.7), .white.opacity(0.1), .white.opacity(0.1), .white.opacity(0.5)],
+                                              startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: size / 64)
+        }
         .accessibilityHidden(true)
     }
 }
