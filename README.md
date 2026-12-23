@@ -156,11 +156,14 @@ Structure :
 
 ## Nouveautés
 
+### 3.1.2
+
+- **Vraies icônes** pour Sideload, GPS et chaque outil, comme sur l'écran d'accueil de l'iPhone.
+- **Outils favoris** tout en haut de l'accueil : touche longuement un outil › Ajouter aux favoris, ou « Choisir des favoris » pour les ranger.
+
 ### 3.1.1
 
 - **Relier l'iPhone sans ordinateur, avec un code** (iOS 27 ou plus) : Solo apparaît comme un ordinateur dans Réglages › Confidentialité et sécurité › Mode développeur, et affiche le code à taper dans la Dynamic Island et sur l'écran verrouillé.
-- **Vraies icônes** pour Sideload, GPS et chaque outil, comme sur l'écran d'accueil de l'iPhone.
-- **Outils favoris** tout en haut de l'accueil : touche longuement un outil › Ajouter aux favoris, ou « Choisir des favoris » pour les ranger.
 
 ### 3.1.0
 
