@@ -3,13 +3,14 @@ import SwiftUI
 /// Racine de l'app : l'accueil, ou le module ouvert.
 struct SoloRoot: View {
     @StateObject private var solo = SoloModel.shared
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    /// Changement d'écran immédiat, sans zoom ni fondu : animé, chaque module se remettait en
+    /// place (barres, onglets, carte) sous les yeux de l'utilisateur.
     var body: some View {
-        ZStack {
-            screen.id(solo.screen).transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.97)))
-        }
-        .animation(.easeOut(duration: 0.2), value: solo.screen)
+        screen
+            .id(solo.screen)
+            .transition(.identity)
+            .transaction(value: solo.screen) { $0.animation = nil }
     }
 
     @ViewBuilder private var screen: some View {

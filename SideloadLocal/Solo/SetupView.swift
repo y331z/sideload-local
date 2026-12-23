@@ -23,7 +23,7 @@ struct SetupView: View {
                 .pickerStyle(.segmented)
             } footer: {
                 switch way {
-                case .account: Text("Gratuit. 3 apps au maximum, à re-signer tous les 7 jours. Passe par LocalDevVPN, en Wi‑Fi.")
+                case .account: Text("Gratuit. 3 apps au maximum, à re-signer tous les 7 jours. Passe par un VPN local.")
                 case .certificate: Text("Pour un compte développeur payant ou un certificat d'entreprise. S'installe sans VPN, même en données mobiles.")
                 }
             }
@@ -60,6 +60,9 @@ struct SetupView: View {
         }
     }
 
+    /// Profil Clash Mi du projet StikDebug : renvoie 10.7.0.1 vers l'iPhone lui-même.
+    private static let profileURL = "https://raw.githubusercontent.com/StikDebug/StikDebug/main/loopback.yaml"
+
     @ViewBuilder private var accountSteps: some View {
         if model.appleID == nil {
             LoginForm()
@@ -83,11 +86,12 @@ struct SetupView: View {
             }
         }
         Section {
-            Link(destination: URL(string: "https://github.com/jkcoxson/LocalDevVPN")!) {
-                Label("Page de LocalDevVPN", systemImage: "arrow.up.forward.app")
+            Link(destination: URL(string: "https://apps.apple.com/app/id6744321968")!) {
+                Label("Clash Mi sur l'App Store", systemImage: "arrow.up.forward.app")
             }
-        } header: { Text("3. LocalDevVPN") } footer: {
-            Text("Allume LocalDevVPN avant d'installer une app. Il n'est plus proposé sur l'App Store : si tu l'as déjà eu, retélécharge-le depuis tes achats.")
+            Button { copyText(Self.profileURL) } label: { Label("Copier l'adresse du profil", systemImage: "doc.on.doc") }
+        } header: { Text("3. VPN") } footer: {
+            Text("Dans Clash Mi, ajoute un profil avec l'adresse copiée, puis allume le VPN avant d'installer une app. Si tu as déjà LocalDevVPN, il marche aussi, en Wi‑Fi.")
         }
     }
 
@@ -109,7 +113,7 @@ struct SetupView: View {
     }
 }
 
-/// L'autre façon d'installer cette app : sans VPN, ou avec LocalDevVPN.
+/// L'autre façon d'installer cette app : sans VPN, ou avec le VPN.
 struct OtherMethodButton: View {
     @EnvironmentObject private var model: AppModel
     let app: SideloadedApp
@@ -120,7 +124,7 @@ struct OtherMethodButton: View {
         if !model.isSelf(app) {
             Button { Task { await model.install(app, direct: !direct) } } label: {
                 if direct {
-                    Label("Installer avec LocalDevVPN", systemImage: "network.badge.shield.half.filled")
+                    Label("Installer avec le VPN", systemImage: "network.badge.shield.half.filled")
                 } else if cert == nil {
                     Label("Essayer sans VPN", systemImage: "bolt.horizontal")
                 } else {

@@ -29,8 +29,9 @@ struct GPSMapScreen: View {
 
     @State private var heading = 0.0
     /// Hauteur du panneau et des onglets, pour centrer la carte dans sa partie visible.
-    @State private var panelHeight = 0.0
-    @State private var camera: MapCameraPosition = .automatic
+    /// Reprend la dernière hauteur connue : sinon la carte se recadre juste après l'ouverture.
+    @State private var panelHeight = UserDefaults.standard.object(forKey: "gpsPanelHeight") as? Double ?? 250
+    @State private var camera: MapCameraPosition
     @State private var fullScreen = false
     @State private var query = ""
     @State private var touch: CGPoint?
@@ -38,6 +39,12 @@ struct GPSMapScreen: View {
     @State private var showPlaces = false
     @AppStorage("mapStyle") private var mapStyle = 0
     @FocusState private var searching: Bool
+
+    /// La carte s'ouvre déjà au bon endroit et à la bonne échelle.
+    init(movement: Movement) {
+        self.movement = movement
+        _camera = State(initialValue: .region(Self.region(for: GPSModel.shared.coordinate)))
+    }
 
     var body: some View {
         NavigationStack {
@@ -54,10 +61,9 @@ struct GPSMapScreen: View {
             .toolbar(fullScreen ? .hidden : .visible, for: .tabBar)
             .statusBarHidden(fullScreen)
             .animation(.snappy, value: fullScreen)
-            .onAppear { camera = .region(region(for: model.coordinate)) }
             .sheet(isPresented: $showPlaces) {
                 PlacesSheet { c in
-                    withAnimation { camera = .region(region(for: c)) }
+                    withAnimation { camera = .region(Self.region(for: c)) }
                     choose(c)
                 }
                 .environmentObject(model)
@@ -137,7 +143,7 @@ struct GPSMapScreen: View {
                         fullScreen.toggle()
                     }
                     RoundButton(systemImage: "location.viewfinder", label: "Recentrer sur le pin") {
-                        withAnimation { camera = .region(region(for: model.coordinate)) }
+                        withAnimation { camera = .region(Self.region(for: model.coordinate)) }
                     }
                     if !fullScreen {
                         RoundButton(systemImage: "star", label: "Favoris et récents") {
@@ -197,7 +203,11 @@ struct GPSMapScreen: View {
         }
         .background {
             GeometryReader { geo in
-                Color.clear.onChange(of: geo.size.height + geo.safeAreaInsets.bottom, initial: true) { _, height in panelHeight = height }
+                Color.clear.onChange(of: geo.size.height + geo.safeAreaInsets.bottom, initial: true) { _, height in
+                    guard abs(panelHeight - height) > 0.5 else { return }
+                    panelHeight = height
+                    UserDefaults.standard.set(height, forKey: "gpsPanelHeight")
+                }
             }
         }
         .animation(.snappy, value: movement.planning)
@@ -243,7 +253,7 @@ struct GPSMapScreen: View {
         }
     }
 
-    private func region(for c: CLLocationCoordinate2D) -> MKCoordinateRegion {
+    private static func region(for c: CLLocationCoordinate2D) -> MKCoordinateRegion {
         MKCoordinateRegion(center: c, latitudinalMeters: 2000, longitudinalMeters: 2000)
     }
 
@@ -282,7 +292,7 @@ struct GPSMapScreen: View {
 
     private func go(to c: CLLocationCoordinate2D) {
         results = []
-        withAnimation { camera = .region(region(for: c)) }
+        withAnimation { camera = .region(Self.region(for: c)) }
         choose(c)
     }
 
@@ -327,6 +337,7 @@ struct SimulatedPin: View {
 struct GPSStatusCard: View {
     @EnvironmentObject private var model: GPSModel
     @ObservedObject private var network = NetworkMonitor.shared
+    @AppStorage(WiFi.trialKey) private var cellularTrial = true
     @State private var copied = false
 
     var body: some View {
@@ -384,8 +395,8 @@ struct GPSStatusCard: View {
                         .font(.caption)
                         .foregroundStyle(.red)
                         .textSelection(.enabled)
-                } else if !model.isActive && !model.isBusy && !network.wifi {
-                    Label("Wi‑Fi requis pour démarrer (LocalDevVPN ne marche qu'en Wi‑Fi).", systemImage: "wifi.exclamationmark")
+                } else if !model.isActive && !model.isBusy && !network.wifi && !cellularTrial {
+                    Label("Wi‑Fi requis pour démarrer.", systemImage: "wifi.exclamationmark")
                         .font(.caption)
                         .foregroundStyle(.orange)
                 } else if !model.isActive && !model.isBusy {

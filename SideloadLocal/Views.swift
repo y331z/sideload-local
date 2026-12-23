@@ -1,6 +1,7 @@
 import SwiftUI
 import UniformTypeIdentifiers
 import AppIntents
+import ImageIO
 
 extension UTType {
     static let ipa = UTType(importedAs: "com.apple.itunes.ipa")
@@ -105,7 +106,7 @@ struct ToolMessageAlert: ViewModifier {
 /// (ex. tous les jours à 4 h, exécuter immédiatement).
 struct RefreshAppsIntent: AppIntent {
     static var title: LocalizedStringResource = "Re-signer les apps"
-    static var description = IntentDescription("Re-signe les apps qui expirent bientôt, puis Solo lui-même. LocalDevVPN doit être connecté.")
+    static var description = IntentDescription("Re-signe les apps qui expirent bientôt, puis Solo lui-même. Le VPN doit être allumé.")
     static var openAppWhenRun = true
 
     @MainActor
@@ -349,7 +350,7 @@ struct DeviceAppsSection: View {
         } header: {
             Text("Apps déjà signées")
         } footer: { InfoNote {
-            Text("Les apps déjà signées sur l'iPhone (Sideloadly, AltStore, certificat…) sont ajoutées à Mes apps avec leur date d'expiration. Pour les re-signer, ajoute leur IPA depuis le détail de l'app. LocalDevVPN doit être connecté.")
+            Text("Les apps déjà signées sur l'iPhone (Sideloadly, AltStore, certificat…) sont ajoutées à Mes apps avec leur date d'expiration. Pour les re-signer, ajoute leur IPA depuis le détail de l'app. Le VPN doit être allumé.")
         } }
     }
 }
@@ -500,9 +501,17 @@ enum IconCache {
     static func image(_ url: URL) -> UIImage? {
         let key = url.path as NSString
         if let image = cache.object(forKey: key) { return image }
-        guard let image = UIImage(contentsOfFile: url.path) else { return nil }
+        guard let image = small(url) ?? UIImage(contentsOfFile: url.path) else { return nil }
         cache.setObject(image, forKey: key)
         return image
+    }
+
+    /// Réduite et décodée une fois pour toutes : une icône de 1024 px ralentit le défilement.
+    private static func small(_ url: URL) -> UIImage? {
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+        let options: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceShouldCacheImmediately: true,
+                                        kCGImageSourceThumbnailMaxPixelSize: 300]
+        return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary).map { UIImage(cgImage: $0) }
     }
 }
 
@@ -785,7 +794,7 @@ struct SideloadSettingsView: View {
                 } header: {
                     Text("Re-signature automatique")
                 } footer: { InfoNote {
-                    Text("Les apps (puis Solo lui-même) sont re-signées à l'ouverture de l'app et en arrière-plan quand iOS le permet. Pour une heure fixe : app Raccourcis › Automatisation › Heure de la journée › action « Re-signer les apps » › Exécuter immédiatement. LocalDevVPN doit être connecté (active « Connexion à la demande »). Si Apple demande un code, une notification te prévient.")
+                    Text("Les apps (puis Solo lui-même) sont re-signées à l'ouverture de l'app et en arrière-plan quand iOS le permet. Pour une heure fixe : app Raccourcis › Automatisation › Heure de la journée › action « Re-signer les apps » › Exécuter immédiatement. Le VPN doit être allumé (active « Connexion à la demande »). Si Apple demande un code, une notification te prévient.")
                 } }
                 Section {
                     LabeledContent("Serveur anisette") {
@@ -881,7 +890,7 @@ struct SoloSettingsView: View {
                 } header: {
                     Text("Connexion à l'iPhone")
                 } footer: { InfoNote {
-                    Text("Le Sideload et le GPS passent par LocalDevVPN, qui ne marche qu'en Wi‑Fi. Les autres outils n'en ont pas besoin.")
+                    Text("Le Sideload et le GPS passent par un VPN local (Clash Mi ou LocalDevVPN). Les autres outils n'en ont pas besoin.")
                 } }
                 Section {
                     Picker(selection: $startTool) {
@@ -951,6 +960,7 @@ struct UpdateBanner: View {
 struct UpdateView: View {
     @EnvironmentObject private var model: AppModel
     @ObservedObject private var network = NetworkMonitor.shared
+    @AppStorage(WiFi.trialKey) private var cellularTrial = true
 
     var body: some View {
         List {
@@ -964,7 +974,7 @@ struct UpdateView: View {
                 }
                 .padding(.vertical, 4)
             }
-            if !network.wifi {
+            if !network.wifi, !cellularTrial {
                 Section {
                     Label("Le téléchargement marche en données mobiles, mais l'installation demande le Wi‑Fi.", systemImage: "wifi.exclamationmark")
                         .font(.callout).foregroundStyle(.orange)
@@ -1053,7 +1063,7 @@ struct UpdateView: View {
     @ViewBuilder private var footer: some View {
         switch model.updatePhase {
         case .ready:
-            Text("« Redémarrer » installe la nouvelle version par-dessus l'app, qui se ferme ensuite : rouvre-la. Tes apps et réglages sont gardés. LocalDevVPN doit être connecté.")
+            Text("« Redémarrer » installe la nouvelle version par-dessus l'app, qui se ferme ensuite : rouvre-la. Tes apps et réglages sont gardés. Le VPN doit être allumé.")
         case .installing:
             Text("Ne quitte pas l'app. Elle se fermera toute seule à la fin.")
         default:
@@ -1371,8 +1381,8 @@ struct WiFiRequiredAlert: ViewModifier {
 
     private func text(_ prompt: WiFiPrompt) -> String {
         if let queued = prompt.queued {
-            return "LocalDevVPN ne marche qu'en Wi‑Fi. Connecte l'iPhone à un réseau Wi‑Fi.\n\n\(queued)"
+            return "Connecte l'iPhone à un réseau Wi‑Fi.\n\n\(queued)"
         }
-        return String(localized: "LocalDevVPN ne marche qu'en Wi‑Fi. Connecte l'iPhone à un réseau Wi‑Fi, puis réessaie.")
+        return String(localized: "Wi‑Fi requis pour parler à l'iPhone. Connecte-toi à un réseau Wi‑Fi, puis réessaie.")
     }
 }

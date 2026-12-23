@@ -100,8 +100,8 @@ struct NetworkToolView: View {
                         Label(network.summary, systemImage: network.wifi ? "wifi" : network.cellular ? "antenna.radiowaves.left.and.right" : "wifi.slash")
                             .foregroundStyle(network.online ? .green : .orange)
                     }
-                    LabeledContent("LocalDevVPN") {
-                        Text(addresses.contains(where: \.isTunnel) ? "Connecté" : "Non détecté")
+                    LabeledContent("VPN") {
+                        Text(network.vpn ? "Connecté" : "Non détecté")
                     }
                 }
                 Section {
@@ -135,7 +135,7 @@ struct NetworkToolView: View {
             .homeButton()
             .refreshable { addresses = NetworkAddress.all() }
         }
-        .task(id: "\(network.wifi)\(network.cellular)\(network.online)") { addresses = NetworkAddress.all() }
+        .task(id: "\(network.wifi)\(network.cellular)\(network.online)\(network.vpn)") { addresses = NetworkAddress.all() }
         .onDisappear { testing?.cancel() }
     }
 

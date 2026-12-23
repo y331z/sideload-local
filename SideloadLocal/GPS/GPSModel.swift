@@ -182,10 +182,9 @@ final class GPSModel: ObservableObject {
                     append("Connexion perdue (\(error.localizedDescription)), reconnexion…") // puis on repart de zéro ci-dessous
                 }
             }
-            // LocalDevVPN ne marche qu'en Wi‑Fi : inutile d'essayer sans.
-            guard NetworkMonitor.shared.wifi else {
+            guard WiFi.canUseTunnel else {
                 append("Erreur : " + WiFi.required)
-                errorMessage = String(localized: "LocalDevVPN ne marche qu'en Wi‑Fi. Connecte l'iPhone à un réseau Wi‑Fi, puis réessaie.")
+                errorMessage = String(localized: "Wi‑Fi requis pour parler à l'iPhone. Connecte-toi à un réseau Wi‑Fi, puis réessaie.")
                 AppModel.shared.wifiPrompt = WiFiPrompt(queued: nil)
                 return
             }
@@ -243,15 +242,16 @@ final class GPSModel: ObservableObject {
     private func report(_ error: Error) {
         let text = error.localizedDescription
         append("Erreur : \(text)")
+        append(NetworkMonitor.shared.diagnostic)
         let hint: String?
         if text.contains("PermissionDenied") || text.contains("not permitted") {
             hint = String(localized: "Autorise Solo dans Réglages › Confidentialité et sécurité › Réseau local, puis réessaie.")
         } else if text.contains("adresse IP invalide") || text.contains("introuvable") {
-            hint = String(localized: "Dans les réglages de Solo, mets l'adresse du tunnel LocalDevVPN : 10.7.0.1.")
+            hint = String(localized: "Dans les réglages de Solo, mets l'adresse du tunnel : 10.7.0.1.")
         } else if ["timedout", "timed out", "unreachable", "refused", "reset", "broken pipe", "not connected"].contains(where: { text.lowercased().contains($0) }) {
-            hint = String(localized: "Vérifie que LocalDevVPN est connecté (adresse 10.7.0.1). Si c'est le cas, coupe-le et rallume-le, puis réessaie.")
+            hint = String(localized: "Vérifie que ton VPN (Clash Mi ou LocalDevVPN) est allumé, avec l'adresse 10.7.0.1. S'il l'est, coupe-le et rallume-le, puis réessaie.")
         } else if text.contains("Tunnel Remote Pairing") || text.contains("Vérification de l'appairage") {
-            hint = String(localized: "Connexion à l'iPhone impossible. Coupe et rallume LocalDevVPN, puis réessaie. Seulement si ça continue (après une réinitialisation de l'iPhone par exemple) : recrée le fichier d'appairage dans les réglages de Solo (iOS 27 ou plus), ou avec gpslocal-pair sur un ordinateur.")
+            hint = String(localized: "Connexion à l'iPhone impossible. Coupe et rallume ton VPN, puis réessaie. Seulement si ça continue (après une réinitialisation de l'iPhone par exemple) : recrée le fichier d'appairage dans les réglages de Solo (iOS 27 ou plus), ou avec gpslocal-pair sur un ordinateur.")
         } else if text.contains("image développeur") || text.contains("Montage") || text.contains("badServerResponse") || text.contains("NSURLErrorDomain") {
             hint = String(localized: "L'image développeur n'a pas pu être téléchargée ou montée : vérifie la connexion Internet et que le Mode développeur est activé.")
         } else {
@@ -299,8 +299,8 @@ final class GPSModel: ObservableObject {
         do {
             try await simulator.update(latitude: latitude, longitude: longitude)
         } catch {
-            // Sans Wi‑Fi, LocalDevVPN ne marche pas : on attend le Wi‑Fi au lieu d'essayer toutes les 30 s.
-            guard NetworkMonitor.shared.wifi else {
+            // Sans Wi‑Fi ni VPN utilisable, on attend le Wi‑Fi au lieu d'essayer toutes les 30 s.
+            guard WiFi.tunnelIsLikely else {
                 if !waitingWiFi { append("Connexion perdue (\(error.localizedDescription)) : en attente du Wi‑Fi.") }
                 waitingWiFi = true
                 errorMessage = String(localized: "Connexion perdue : en attente du Wi‑Fi, la simulation reprendra toute seule.")

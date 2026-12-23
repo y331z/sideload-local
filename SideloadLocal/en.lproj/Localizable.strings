@@ -84,9 +84,9 @@
 "Le serveur anisette fournit les identifiants de « machine » demandés par Apple. Il ne reçoit jamais ton mot de passe. Si la connexion échoue, essaie un autre serveur." = "The anisette server provides the “machine” identifiers Apple asks for. It never receives your password. If sign-in fails, try another server.";
 "Lecture de la source…" = "Reading the source…";
 "Les .ipa de ces dossiers s'affichent dans l'onglet Apps avec « Installer » et « Signer ». Ajoute un dossier (Téléchargements…) avec le bouton + de l'onglet Apps ; glisse vers la gauche pour en retirer un." = "IPAs in these folders show in the Apps tab with “Install” and “Sign”. Add a folder (Downloads…) with the + button in the Apps tab; swipe left to remove one.";
-"Les apps (puis Solo lui-même) sont re-signées à l'ouverture de l'app et en arrière-plan quand iOS le permet. Pour une heure fixe : app Raccourcis › Automatisation › Heure de la journée › action « Re-signer les apps » › Exécuter immédiatement. LocalDevVPN doit être connecté (active « Connexion à la demande »). Si Apple demande un code, une notification te prévient." = "Apps (then Solo itself) are re-signed when the app opens and in the background when iOS allows. For a fixed time: Shortcuts app › Automation › Time of Day › “Re-sign apps” action › Run Immediately. LocalDevVPN must be connected (turn on “Connect On Demand”). If Apple asks for a code, a notification lets you know.";
+"Les apps (puis Solo lui-même) sont re-signées à l'ouverture de l'app et en arrière-plan quand iOS le permet. Pour une heure fixe : app Raccourcis › Automatisation › Heure de la journée › action « Re-signer les apps » › Exécuter immédiatement. Le VPN doit être allumé (active « Connexion à la demande »). Si Apple demande un code, une notification te prévient." = "Apps (then Solo itself) are re-signed when the app opens and in the background when iOS allows. For a fixed time: Shortcuts app › Automation › Time of Day › “Re-sign apps” action › Run Immediately. The VPN must be on (turn on “Connect On Demand”). If Apple asks for a code, a notification lets you know.";
 "Les apps déjà installées avec continuent de marcher jusqu'à l'expiration de leur profil. Elles seront ensuite re-signées avec ton identifiant Apple." = "Apps already installed with it keep working until their profile expires. They will then be re-signed with your Apple ID.";
-"Les apps déjà signées sur l'iPhone (Sideloadly, AltStore, certificat…) sont ajoutées à Mes apps avec leur date d'expiration. Pour les re-signer, ajoute leur IPA depuis le détail de l'app. LocalDevVPN doit être connecté." = "Apps already signed on the iPhone (Sideloadly, AltStore, certificate…) are added to My apps with their expiration date. To re-sign them, add their IPA from the app's details. LocalDevVPN must be connected.";
+"Les apps déjà signées sur l'iPhone (Sideloadly, AltStore, certificat…) sont ajoutées à Mes apps avec leur date d'expiration. Pour les re-signer, ajoute leur IPA depuis le détail de l'app. Le VPN doit être allumé." = "Apps already signed on the iPhone (Sideloadly, AltStore, certificate…) are added to My apps with their expiration date. To re-sign them, add their IPA from the app's details. The VPN must be on.";
 "Les mises à jour viennent des releases GitHub de Solo et s'installent directement sur l'iPhone, sans ordinateur." = "Updates come from Solo's GitHub releases and install directly on the iPhone, without a computer.";
 "Lien GitHub ou source AltStore" = "GitHub link or AltStore source";
 "Lien d'un dépôt GitHub (la dernière .ipa est installée et ses mises à jour suivies), lien direct vers une .ipa, ou source AltStore." = "Link to a GitHub repository, a direct link to an .ipa, or an AltStore source.";
@@ -188,7 +188,7 @@
 "plus ancienne" = "older";
 "plus récente" = "newer";
 "« %@ » est signée" = "“%@” is signed";
-"« Redémarrer » installe la nouvelle version par-dessus l'app, qui se ferme ensuite : rouvre-la. Tes apps et réglages sont gardés. LocalDevVPN doit être connecté." = "“Restart” installs the new version over the app, which then closes: reopen it. Your apps and settings are kept. LocalDevVPN must be connected.";
+"« Redémarrer » installe la nouvelle version par-dessus l'app, qui se ferme ensuite : rouvre-la. Tes apps et réglages sont gardés. Le VPN doit être allumé." = "“Restart” installs the new version over the app, which then closes: reopen it. Your apps and settings are kept. The VPN must be on.";
 "État" = "Status";
 "Non installée" = "Not installed";
 "Expirée" = "Expired";
@@ -266,7 +266,7 @@
 "Installer et re-signer attendent le Wi‑Fi. Signer en IPA, sources et mises à jour marchent." = "Installing and re-signing wait for Wi‑Fi. Signing to IPA, sources and updates work.";
 "%lld installation(s) en attente du Wi‑Fi." = "%lld install(s) waiting for Wi‑Fi.";
 "Le téléchargement marche en données mobiles, mais l'installation demande le Wi‑Fi." = "Downloading works on mobile data, but installing needs Wi‑Fi.";
-"LocalDevVPN ne marche qu'en Wi‑Fi. Connecte l'iPhone à un réseau Wi‑Fi, puis réessaie." = "LocalDevVPN only works on Wi‑Fi. Connect the iPhone to a Wi‑Fi network, then try again.";
+"Wi‑Fi requis pour parler à l'iPhone. Connecte-toi à un réseau Wi‑Fi, puis réessaie." = "Wi‑Fi is needed to talk to the iPhone. Connect to a Wi‑Fi network, then try again.";
 "En attente du Wi‑Fi : la re-signature se fera dès que l'iPhone sera en Wi‑Fi." = "Waiting for Wi‑Fi: re-signing will happen as soon as the iPhone is on Wi‑Fi.";
 "Touche « Commencer » et accepte l'accès au réseau local si iOS le demande." = "Tap “Start” and allow local network access if iOS asks.";
 "Ouvre Réglages › Confidentialité et sécurité › Mode développeur." = "Open Settings › Privacy & Security › Developer Mode.";
@@ -457,7 +457,7 @@
 "Ajoute le fichier d'appairage pour commencer." = "Add the pairing file to get started.";
 "Copier les coordonnées" = "Copy coordinates";
 "Démarrer" = "Start";
-"Wi‑Fi requis pour démarrer (LocalDevVPN ne marche qu'en Wi‑Fi)." = "Wi‑Fi needed to start (LocalDevVPN only works on Wi‑Fi).";
+"Wi‑Fi requis pour démarrer." = "Wi‑Fi needed to start.";
 "Garde le doigt un instant sur la carte, cherche un lieu, ou colle des coordonnées." = "Touch and hold the map, search for a place, or paste coordinates.";
 "Déplacement…" = "Moving…";
 "Connexion…" = "Connecting…";
@@ -486,9 +486,9 @@
 "Aucun lieu trouvé dans GPS Local." = "No places found in GPS Local.";
 "%lld favori(s) ajouté(s). Tes positions récentes sont là aussi." = "%lld favorite(s) added. Your recent locations are here too.";
 "Autorise Solo dans Réglages › Confidentialité et sécurité › Réseau local, puis réessaie." = "Allow Solo in Settings › Privacy & Security › Local Network, then try again.";
-"Dans les réglages de Solo, mets l'adresse du tunnel LocalDevVPN : 10.7.0.1." = "In Solo settings, enter the LocalDevVPN tunnel address: 10.7.0.1.";
-"Vérifie que LocalDevVPN est connecté (adresse 10.7.0.1). Si c'est le cas, coupe-le et rallume-le, puis réessaie." = "Check that LocalDevVPN is connected (address 10.7.0.1). If it is, turn it off and on again, then retry.";
-"Connexion à l'iPhone impossible. Coupe et rallume LocalDevVPN, puis réessaie. Seulement si ça continue (après une réinitialisation de l'iPhone par exemple) : recrée le fichier d'appairage dans les réglages de Solo (iOS 27 ou plus), ou avec gpslocal-pair sur un ordinateur." = "Can't connect to the iPhone. Turn LocalDevVPN off and on again, then retry. Only if it keeps failing (after resetting the iPhone, for example): create the pairing file again in Solo settings (iOS 27 or later), or with gpslocal-pair on a computer.";
+"Dans les réglages de Solo, mets l'adresse du tunnel : 10.7.0.1." = "In Solo settings, enter the tunnel address: 10.7.0.1.";
+"Vérifie que ton VPN (Clash Mi ou LocalDevVPN) est allumé, avec l'adresse 10.7.0.1. S'il l'est, coupe-le et rallume-le, puis réessaie." = "Check that your VPN (Clash Mi or LocalDevVPN) is on, with the address 10.7.0.1. If it is, turn it off and on again, then retry.";
+"Connexion à l'iPhone impossible. Coupe et rallume ton VPN, puis réessaie. Seulement si ça continue (après une réinitialisation de l'iPhone par exemple) : recrée le fichier d'appairage dans les réglages de Solo (iOS 27 ou plus), ou avec gpslocal-pair sur un ordinateur." = "Can't connect to the iPhone. Turn your VPN off and on again, then retry. Only if it keeps failing (after resetting the iPhone, for example): create the pairing file again in Solo settings (iOS 27 or later), or with gpslocal-pair on a computer.";
 "L'image développeur n'a pas pu être téléchargée ou montée : vérifie la connexion Internet et que le Mode développeur est activé." = "The developer image couldn't be downloaded or mounted: check your internet connection and that Developer Mode is on.";
 "Ajouter la position du pin" = "Add the pin's location";
 "Favoris" = "Favorites";
@@ -666,7 +666,7 @@
 "Appairage, connexion à l'iPhone, apparence, mises à jour et sauvegarde." = "Pairing, iPhone connection, appearance, updates and backup.";
 "Un seul fichier pour le Sideload et le GPS. Il se crée sur cet iPhone (iOS 27 ou plus), ou avec gpslocal-pair sur un Mac ou un PC." = "One file for both Sideload and GPS. Create it on this iPhone (iOS 27 or later), or with gpslocal-pair on a Mac or PC.";
 "Connexion à l'iPhone" = "iPhone connection";
-"Le Sideload et le GPS passent par LocalDevVPN, qui ne marche qu'en Wi‑Fi. Les autres outils n'en ont pas besoin." = "Sideload and GPS go through LocalDevVPN, which only works on Wi‑Fi. The other tools don't need it.";
+"Le Sideload et le GPS passent par un VPN local (Clash Mi ou LocalDevVPN). Les autres outils n'en ont pas besoin." = "Sideload and GPS go through a local VPN (Clash Mi or LocalDevVPN). The other tools don't need it.";
 "Accueil" = "Home";
 "Ouvrir au lancement" = "Open at launch";
 "Personnaliser" = "Personalize";
@@ -674,7 +674,7 @@
 "Le même fichier sert au Sideload et au GPS. Il contient une clé privée : garde-le pour toi." = "The same file is used by Sideload and GPS. It contains a private key: keep it to yourself.";
 "Automatique (conseillé)" = "Automatic (recommended)";
 "Toujours sans VPN" = "Always without VPN";
-"Toujours avec LocalDevVPN" = "Always with LocalDevVPN";
+"Toujours avec le VPN" = "Always with the VPN";
 "Sans VPN, iOS demande une confirmation : ouvre Solo pour installer l'app." = "Without VPN, iOS asks for confirmation: open Solo to install the app.";
 "iOS a refusé d'ouvrir le lien d'installation." = "iOS refused to open the install link.";
 "Installer l'app" = "Install the app";
@@ -687,7 +687,7 @@
 "Reste dans Solo jusqu'à la fin." = "Stay in Solo until it finishes.";
 "Changer de méthode" = "Change method";
 "Touche « Installer » dans la fenêtre d'iOS." = "Tap “Install” in the iOS prompt.";
-"C'est un essai : avec un compte Apple gratuit, iOS refuse sans doute cette méthode. S'il affiche une erreur, installe avec LocalDevVPN." = "This is a trial: with a free Apple account, iOS probably refuses this method. If it shows an error, install with LocalDevVPN.";
+"C'est un essai : avec un compte Apple gratuit, iOS refuse sans doute cette méthode. S'il affiche une erreur, installe avec le VPN." = "This is a trial: with a free Apple account, iOS probably refuses this method. If it shows an error, install with the VPN.";
 "Redemander à iOS" = "Ask iOS again";
 "Rien ne s'affiche ? Passer par Safari" = "Nothing shows up? Use Safari";
 "iOS a affiché une erreur" = "iOS showed an error";
@@ -695,9 +695,9 @@
 "Regarde l'écran d'accueil, puis dis-le à Solo : iOS ne le prévient pas." = "Check the Home Screen, then tell Solo: iOS doesn't notify it.";
 "Elle est installée" = "It's installed";
 "iOS a refusé l'app." = "iOS refused the app.";
-"C'est probablement à cause du compte Apple gratuit. Avec LocalDevVPN, la même app s'installe." = "This is probably because of the free Apple account. With LocalDevVPN, the same app installs.";
+"C'est probablement à cause du compte Apple gratuit. Avec le VPN, la même app s'installe." = "This is probably because of the free Apple account. With the VPN, the same app installs.";
 "Le plus souvent : certificat révoqué, iPhone absent du profil, ou identifiant d'app non couvert par le profil. Vérifie le certificat dans Compte." = "Most often: revoked certificate, iPhone missing from the profile, or app ID not covered by the profile. Check the certificate in Account.";
-"Installer avec LocalDevVPN" = "Install with LocalDevVPN";
+"Installer avec le VPN" = "Install with the VPN";
 "Réessayer sans VPN" = "Try again without VPN";
 "Comment donner l'app à iOS ?" = "How should iOS get the app?";
 "Rapide" = "Fast";
@@ -715,7 +715,7 @@
 "Méthode" = "Method";
 "Serveur d'installation" = "Install server";
 "Installation" = "Installation";
-"Automatique : sans VPN pour les apps signées avec un certificat importé, avec LocalDevVPN pour un compte Apple gratuit. Sans VPN, ça marche aussi en données mobiles, mais iOS demande une confirmation à chaque fois." = "Automatic: without VPN for apps signed with an imported certificate, with LocalDevVPN for a free Apple account. Without VPN, it also works on cellular data, but iOS asks for confirmation every time.";
+"Automatique : sans VPN pour les apps signées avec un certificat importé, avec le VPN pour un compte Apple gratuit. Sans VPN, ça marche aussi en données mobiles, mais iOS demande une confirmation à chaque fois." = "Automatic: without VPN for apps signed with an imported certificate, with the VPN for a free Apple account. Without VPN, it also works on cellular data, but iOS asks for confirmation every time.";
 "Demander" = "Ask";
 "Rapide (site externe)" = "Fast (external site)";
 "Tout local : rien ne sort de l'iPhone, avec un certificat à installer une fois. Rapide : un site externe voit le nom, l'identifiant et la version de l'app, jamais l'app elle-même." = "All local: nothing leaves the iPhone, with a certificate to install once. Fast: an external site sees the app's name, ID and version, never the app itself.";
@@ -723,7 +723,7 @@
 "Adresse du site" = "Site address";
 "Laisse vide pour utiliser api.palera.in, un service gratuit tenu par une autre équipe. Dans une adresse à toi, {bundleid}, {name}, {version} et {url} sont remplacés." = "Leave empty to use api.palera.in, a free service run by another team. In your own address, {bundleid}, {name}, {version} and {url} are replaced.";
 "Certificat" = "Certificate";
-"Gratuit. 3 apps au maximum, à re-signer tous les 7 jours. Passe par LocalDevVPN, en Wi‑Fi." = "Free. 3 apps at most, to re-sign every 7 days. Uses LocalDevVPN, on Wi‑Fi.";
+"Gratuit. 3 apps au maximum, à re-signer tous les 7 jours. Passe par un VPN local." = "Free. 3 apps at most, to re-sign every 7 days. Uses a local VPN.";
 "Pour un compte développeur payant ou un certificat d'entreprise. S'installe sans VPN, même en données mobiles." = "For a paid developer account or an enterprise certificate. Installs without VPN, even on cellular data.";
 "Tout est prêt." = "All set.";
 "Ajouter une app" = "Add an app";
@@ -737,9 +737,9 @@
 "Importer GPSLocal-iPhone.plist" = "Import GPSLocal-iPhone.plist";
 "2. Relier cet iPhone" = "2. Link this iPhone";
 "Sert aussi au GPS. Avec iOS 27 ou plus, tout se fait sur l'iPhone. Sinon, crée le fichier une fois avec gpslocal-pair sur un Mac ou un PC." = "Also used by GPS. With iOS 27 or later, everything happens on the iPhone. Otherwise, create the file once with gpslocal-pair on a Mac or PC.";
-"Page de LocalDevVPN" = "LocalDevVPN page";
-"3. LocalDevVPN" = "3. LocalDevVPN";
-"Allume LocalDevVPN avant d'installer une app. Il n'est plus proposé sur l'App Store : si tu l'as déjà eu, retélécharge-le depuis tes achats." = "Turn on LocalDevVPN before installing an app. It is no longer offered on the App Store: if you had it before, download it again from your purchases.";
+"Clash Mi sur l'App Store" = "Clash Mi on the App Store";
+"3. VPN" = "3. VPN";
+"Dans Clash Mi, ajoute un profil avec l'adresse copiée, puis allume le VPN avant d'installer une app. Si tu as déjà LocalDevVPN, il marche aussi, en Wi‑Fi." = "In Clash Mi, add a profile with the copied address, then turn the VPN on before installing an app. If you already have LocalDevVPN, it works too, on Wi‑Fi.";
 "Signer avec « %@ »" = "Sign with “%@”";
 "Il faut le fichier .p12, son mot de passe et le profil .mobileprovision." = "You need the .p12 file, its password and the .mobileprovision profile.";
 "Essayer sans VPN" = "Try without VPN";
@@ -752,7 +752,7 @@
 "Installation sans VPN non terminée." = "Installation without VPN not completed.";
 "Relie d'abord Solo à cet iPhone : Accueil › Pour commencer." = "Link Solo to this iPhone first: Home › Get started.";
 "Installer une app sans VPN" = "Install an app without VPN";
-"Installer ou re-signer avec LocalDevVPN" = "Install or re-sign with LocalDevVPN";
+"Installer ou re-signer avec le VPN" = "Install or re-sign with the VPN";
 "Relier cet iPhone avec un code" = "Link this iPhone with a code";
 "Relier cet iPhone" = "Link this iPhone";
 "Relier %@" = "Link %@";
@@ -766,3 +766,10 @@
 "Ajouter aux favoris" = "Add to favorites";
 "Autres outils" = "Other tools";
 "Touche un outil ci-dessous pour le mettre tout en haut de l'accueil." = "Tap a tool below to put it at the very top of the home screen.";
+"Copier l'adresse du profil" = "Copy the profile address";
+"Données mobiles : allume ton VPN" = "Cellular data: turn on your VPN";
+"Allume Clash Mi pour installer ou re-signer sans Wi‑Fi (essai)." = "Turn on Clash Mi to install or re-sign without Wi‑Fi (trial).";
+"Installer, re-signer et simuler la position passent par le VPN. Le reste marche aussi en données mobiles." = "Installing, re-signing and simulating the location go through the VPN. Everything else also works on cellular data.";
+"Essayer sans Wi‑Fi" = "Try without Wi‑Fi";
+"Essai avec Clash Mi. Coupe le Wi‑Fi, allume le VPN, puis touche « Tester la connexion à l'iPhone ». Si ça échoue : VPN allumé, active le mode Avion quelques secondes, désactive-le, puis réessaie. Éteint, Solo demande le Wi‑Fi comme avant." = "Trial with Clash Mi. Turn Wi‑Fi off, turn the VPN on, then tap “Test the connection to the iPhone”. If it fails: with the VPN on, turn on Airplane Mode for a few seconds, turn it off, then try again. When off, Solo requires Wi‑Fi as before.";
+"VPN" = "VPN";

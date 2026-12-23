@@ -11,6 +11,11 @@ struct ReleaseNote: Identifiable {
 
 enum ReleaseNotes {
     static let all: [ReleaseNote] = [
+        ReleaseNote(version: "3.1.3",
+                    new: ["Essai sans Wi‑Fi avec le VPN Clash Mi : Sideload et GPS ne sont plus bloqués en données mobiles. Pour revenir à « Wi‑Fi requis » : Réglages › État de la connexion.",
+                          "« Pour commencer » explique comment installer Clash Mi, à la place de LocalDevVPN."],
+                    fixes: ["Ouvrir un outil depuis l'accueil est immédiat : l'écran ne se remet plus à l'échelle, et la carte du GPS s'ouvre déjà au bon endroit.",
+                            "Interface plus fluide pendant les installations et dans la liste des apps."]),
         ReleaseNote(version: "3.1.2",
                     new: ["De vraies icônes d'app pour Sideload, GPS et chaque outil.",
                           "Outils favoris tout en haut de l'accueil : touche longuement un outil, ou « Choisir des favoris »."],

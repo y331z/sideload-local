@@ -15,7 +15,7 @@ Les outils marchent tels quels. Pour le **Sideload** et le **GPS** :
 | | |
 |---|---|
 | iPhone | iOS 17 ou plus récent, **Mode développeur** activé (Réglages › Confidentialité et sécurité › Mode développeur) |
-| **LocalDevVPN** | ([code source](https://github.com/jkcoxson/LocalDevVPN)) Crée le tunnel `10.7.0.1` qui permet à l'app de parler à l'iPhone, en Wi‑Fi seulement. Il n'est plus proposé sur l'App Store : si tu l'as déjà eu, il se retélécharge depuis tes achats. |
+| **Clash Mi** | Gratuit, sur l'[App Store](https://apps.apple.com/app/id6744321968). Ajoute un profil avec l'adresse `https://raw.githubusercontent.com/StikDebug/StikDebug/main/loopback.yaml` : il crée le tunnel `10.7.0.1` qui permet à l'app de parler à l'iPhone. L'usage en données mobiles est à l'essai. Si tu as déjà [LocalDevVPN](https://github.com/jkcoxson/LocalDevVPN), il marche aussi, en Wi‑Fi. |
 | Fichier d'appairage | `GPSLocal-iPhone.plist`, le même pour le Sideload et le GPS. Il se crée **une seule fois** : dans l'app sur iOS 27 ou plus, sinon sur un Mac ou un PC avec [`gpslocal-pair`](https://github.com/y331z/gps-local#2-obtenir-le-fichier-gpslocal-iphoneplist). |
 | Un identifiant Apple | Pour le Sideload. Gratuit suffit ; un compte secondaire est conseillé. Pas nécessaire avec un certificat importé. |
 | [Sideloadly](https://sideloadly.io) ou AltStore | **Une seule fois**, pour installer Solo (l'IPA n'est pas signée). |
@@ -120,7 +120,7 @@ Ils marchent partout, sans LocalDevVPN ni fichier d'appairage.
 | Message | Solution |
 |---|---|
 | `Vérification de l'appairage …` | L'iPhone ne fait plus confiance au fichier d'appairage (réinitialisation, mise à jour, autre ordinateur). Branche l'iPhone au Mac/PC, touche **Se fier**, refais `GPSLocal-iPhone.plist` avec `gpslocal-pair` et réimporte-le. |
-| `Wi‑Fi requis` / « Connexion impossible » | LocalDevVPN ne marche qu'en Wi‑Fi : connecte l'iPhone à un réseau Wi‑Fi. Les installations demandées en 4G partent toutes seules au retour du Wi‑Fi. |
+| `Wi‑Fi requis` / « Connexion impossible » | Connecte l'iPhone à un réseau Wi‑Fi, ou active Réglages › État de la connexion › « Essayer sans Wi‑Fi » et allume Clash Mi. |
 | `Tunnel Remote Pairing … délai dépassé` | LocalDevVPN n'est pas connecté, ou l'IP dans les réglages de Solo n'est pas `10.7.0.1`. |
 | `-22406` / mot de passe refusé | Vérifie le mot de passe. Depuis la version 1.1, l'e-mail est automatiquement mis en minuscules (une majuscule faisait refuser le mot de passe). |
 | `anisette` / `provision` | Le serveur anisette est bloqué (DNS chiffré, bloqueur, contrôle parental). Essaie un autre serveur dans Sideload › Réglages, par exemple `https://ani.sidestore.io`. |
@@ -155,6 +155,13 @@ Structure :
 - `Vendor/isideload/` : [isideload](https://github.com/nab138/isideload) (MIT), avec une connexion anisette plus robuste.
 
 ## Nouveautés
+
+### 3.1.3
+
+- **Essai sans Wi‑Fi avec Clash Mi** : le Sideload et le GPS ne sont plus bloqués en données mobiles. Réglages › État de la connexion › « Essayer sans Wi‑Fi » permet de revenir à « Wi‑Fi requis ».
+- « Pour commencer » explique comment installer Clash Mi, LocalDevVPN n'étant plus sur l'App Store.
+- Ouvrir un outil est immédiat : l'écran ne se remet plus à l'échelle et la carte du GPS s'ouvre au bon endroit.
+- Interface plus fluide pendant les installations et dans la liste des apps.
 
 ### 3.1.2
 

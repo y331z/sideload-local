@@ -2,9 +2,9 @@ import Foundation
 import Network
 import UIKit
 
-/// État du réseau, suivi en continu. LocalDevVPN ne marche qu'en Wi‑Fi : sans Wi‑Fi,
-/// tout ce qui passe par le tunnel (installer, re-signer, mettre à jour Solo,
-/// détecter les apps) attend ; le reste (signer en IPA, sources, comptes) marche en 4G.
+/// État du réseau, suivi en continu. Ce qui passe par le tunnel (installer, re-signer, mettre à
+/// jour Solo, détecter les apps, GPS) demande le Wi‑Fi, sauf avec l'essai en données mobiles
+/// (`WiFi.cellularTrial`) ; le reste (signer en IPA, sources, comptes) marche toujours en 4G.
 @MainActor
 final class NetworkMonitor: ObservableObject {
     static let shared = NetworkMonitor()
@@ -15,6 +15,8 @@ final class NetworkMonitor: ObservableObject {
     @Published private(set) var online = true
     /// Données mobiles disponibles.
     @Published private(set) var cellular = false
+    /// Un VPN est allumé (Clash Mi, LocalDevVPN…).
+    @Published private(set) var vpn = NetworkMonitor.hasVPN()
 
     private let wifiMonitor = NWPathMonitor(requiredInterfaceType: .wifi)
     private let anyMonitor = NWPathMonitor()
@@ -28,11 +30,17 @@ final class NetworkMonitor: ObservableObject {
         }
         anyMonitor.pathUpdateHandler = { path in
             let ok = path.status == .satisfied
-            Task { @MainActor in NetworkMonitor.shared.online = ok }
+            // iOS prévient aussi quand un VPN s'allume ou s'éteint.
+            let vpn = Self.hasVPN()
+            Task { @MainActor in
+                let monitor = NetworkMonitor.shared
+                if monitor.online != ok { monitor.online = ok }
+                if monitor.vpn != vpn { monitor.vpn = vpn }
+            }
         }
         cellMonitor.pathUpdateHandler = { path in
             let ok = path.status == .satisfied
-            Task { @MainActor in NetworkMonitor.shared.cellular = ok }
+            Task { @MainActor in if NetworkMonitor.shared.cellular != ok { NetworkMonitor.shared.cellular = ok } }
         }
         wifiMonitor.start(queue: queue)
         anyMonitor.start(queue: queue)
@@ -40,10 +48,18 @@ final class NetworkMonitor: ObservableObject {
     }
 
     private func set(wifi value: Bool) {
-        let came = value && !wifi
+        guard value != wifi else { return }
         wifi = value
-        if came { NotificationCenter.default.post(name: .wifiCameBack, object: nil) }
+        if value { NotificationCenter.default.post(name: .wifiCameBack, object: nil) }
     }
+
+    /// Les interfaces « utun » avec une adresse IPv4 sont celles des VPN (celles d'iOS n'ont que de l'IPv6).
+    nonisolated static func hasVPN() -> Bool {
+        NetworkAddress.all().contains { $0.interface.hasPrefix("utun") }
+    }
+
+    /// Pour le journal : dit dans quelles conditions un essai a échoué.
+    var diagnostic: String { "Réseau : \(wifi ? "Wi‑Fi" : cellular ? "données mobiles" : "aucun"), VPN \(Self.hasVPN() ? "détecté" : "non détecté")." }
 
     /// Texte court de l'état (écran Connexion, bannière).
     var summary: String {
@@ -76,10 +92,17 @@ extension Notification.Name {
 enum WiFi {
     /// Marque reconnue dans les erreurs (affiche la fenêtre « Wi‑Fi requis »).
     static let marker = "Wi‑Fi requis"
-    static let required = "Wi‑Fi requis : LocalDevVPN ne marche qu'en Wi‑Fi. Connecte l'iPhone à un réseau Wi‑Fi, puis réessaie."
+    static let required = "Wi‑Fi requis pour parler à l'iPhone. Connecte-toi à un réseau Wi‑Fi, puis réessaie."
 
-    /// Vrai si l'iPhone est en Wi‑Fi (état suivi en continu).
-    @MainActor static var isConnected: Bool { NetworkMonitor.shared.wifi }
+    /// Essai en données mobiles avec un autre VPN (Clash Mi). Allumé par défaut ; éteint, Solo
+    /// demande le Wi‑Fi comme avant.
+    static let trialKey = "cellularTrial"
+    static var cellularTrial: Bool { UserDefaults.standard.object(forKey: trialKey) as? Bool ?? true }
+
+    /// Une action demandée par l'utilisateur peut passer par le tunnel.
+    @MainActor static var canUseTunnel: Bool { NetworkMonitor.shared.wifi || cellularTrial }
+    /// Pour ce qui part tout seul : sans Wi‑Fi, seulement si un VPN est allumé.
+    @MainActor static var tunnelIsLikely: Bool { NetworkMonitor.shared.wifi || (cellularTrial && NetworkMonitor.hasVPN()) }
 }
 
 /// Fenêtre « Connexion impossible : Wi‑Fi requis ».

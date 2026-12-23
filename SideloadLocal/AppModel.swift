@@ -187,7 +187,6 @@ final class AppModel: ObservableObject {
     @Published var prompt: Prompt?
     @Published var tab = 0
     @Published private(set) var loginError: String?
-    @Published private(set) var log: [String] = []
     /// Certificats importés (.p12 + .mobileprovision).
     @Published private(set) var importedCertificates: [ImportedCertificate] = CertificateStore.load()
     /// Signature par défaut des nouvelles apps : « apple » ou l'identifiant d'un certificat importé.
@@ -359,8 +358,6 @@ final class AppModel: ObservableObject {
 
     func append(_ line: String) {
         sl_log(line)
-        log.append("\(Date().formatted(date: .omitted, time: .standard))  \(line)")
-        if log.count > 80 { log.removeFirst(log.count - 80) }
     }
 
     // MARK: - Fichiers
@@ -682,7 +679,7 @@ final class AppModel: ObservableObject {
         if isBusy { append("Une installation est en cours : rajoute l'IPA de Solo quand elle est finie.") }
         let cert = selfCertificate
         let ok = await run(UUID(), needsAccount: cert == nil) {
-            guard await WiFi.isConnected else { throw EngineError(message: WiFi.required) }
+            guard await WiFi.canUseTunnel else { throw EngineError(message: WiFi.required) }
             let dir = try await self.engine.prepareApp(app.ipaURL, bundleID: self.selfBaseID)
             UserDefaults.standard.set(current, forKey: "pendingSelfUpdate")
             self.append("Mise à jour de Solo… (l'app va se fermer)")
@@ -726,7 +723,7 @@ final class AppModel: ObservableObject {
             waitingForWiFi.removeAll { $0 == app.id }
             return true
         }
-        // Refusée par iOS sans VPN : l'utilisateur a choisi de recommencer avec LocalDevVPN.
+        // Refusée par iOS sans VPN : l'utilisateur a choisi de recommencer avec le VPN.
         if wantsVPN {
             wantsVPN = false
             return await install(app, account: forced, direct: false)
@@ -757,7 +754,7 @@ final class AppModel: ObservableObject {
     /// Le Wi‑Fi est revenu (ou l'app s'ouvre en Wi‑Fi) : installe ce qui attendait, puis
     /// fait la re-signature automatique qui attendait aussi.
     func processWiFiQueue(refresh: Bool = true) async {
-        guard WiFi.isConnected, UIApplication.shared.applicationState == .active, !isBusy else { return }
+        guard WiFi.tunnelIsLikely, UIApplication.shared.applicationState == .active, !isBusy else { return }
         wifiPrompt = nil
         let queued = waitingForWiFi
         if !queued.isEmpty { append("Wi‑Fi revenu : \(queued.count) installation(s) en attente.") }
@@ -1062,7 +1059,7 @@ final class AppModel: ObservableObject {
     func refreshSelf() async -> Bool {
         let cert = selfCertificate
         return await run(UUID(), needsAccount: cert == nil) {
-            guard await WiFi.isConnected else { throw EngineError(message: WiFi.required) }
+            guard await WiFi.canUseTunnel else { throw EngineError(message: WiFi.required) }
             // Remet l'identifiant d'origine : la signature y rajoute l'équipe, comme la première fois.
             // On garde l'identifiant actuel sans le suffixe d'équipe : c'est celui déjà
             // créé sur le compte (même s'il a été emprunté à une autre app), donc pas
@@ -1095,7 +1092,7 @@ final class AppModel: ObservableObject {
     }()
 
     /// Vrai si le travail a réussi. `needsAccount` : faux pour un certificat importé.
-    /// `needsPairing` : faux quand rien ne passe par LocalDevVPN ni par le compte Apple.
+    /// `needsPairing` : faux quand rien ne passe par le VPN ni par le compte Apple.
     func run(_ id: UUID, needsAccount: Bool = true, needsPairing: Bool = true, _ work: @escaping () async throws -> Void) async -> Bool {
         guard !isBusy else {
             append("Une autre opération est en cours : réessaie quand elle est finie.")
@@ -1138,7 +1135,7 @@ final class AppModel: ObservableObject {
     }
 
     var lastError = ""
-    /// Après un refus sans VPN : recommencer avec LocalDevVPN.
+    /// Après un refus sans VPN : recommencer avec le VPN.
     private var wantsVPN = false
 
     /// Refus passager d'Apple sur la session développeur (à réessayer après reconnexion).
@@ -1187,8 +1184,8 @@ final class AppModel: ObservableObject {
     /// tunnel ne répond pas, le port a peut-être changé (redémarrage) : on cherche par Bonjour.
     func withTunnel<T>(needed: Bool = true, pairingNeeded: Bool = true, _ work: (Data, UInt16) async throws -> T) async throws -> T {
         guard let pairing = PairingStore.load() ?? (pairingNeeded ? nil : Data()) else { throw EngineError(message: "Fichier d'appairage absent.") }
-        // Sans Wi‑Fi, LocalDevVPN ne marche pas : inutile d'attendre, on le dit tout de suite.
-        if needed, !WiFi.isConnected { throw EngineError(message: WiFi.required) }
+        // Sans Wi‑Fi (et sans l'essai en données mobiles), inutile d'attendre : on le dit tout de suite.
+        if needed, !WiFi.canUseTunnel { throw EngineError(message: WiFi.required) }
         saveSettings()
         let saved = UInt16(exactly: UserDefaults.standard.integer(forKey: "rpPort")) ?? 0
         let known = saved != 0 ? saved : PairingStore.defaultPort(pairing)
@@ -1218,7 +1215,8 @@ final class AppModel: ObservableObject {
         if text.contains("PermissionDenied") || text.contains("not permitted") {
             append("→ Autorise Solo dans Réglages › Confidentialité et sécurité › Réseau local.")
         } else if text.contains("Tunnel Remote Pairing") {
-            append("→ Vérifie que LocalDevVPN est connecté (adresse 10.7.0.1) ; s'il l'est, coupe-le et rallume-le, puis réessaie.")
+            append(NetworkMonitor.shared.diagnostic)
+            append("→ Vérifie que ton VPN (Clash Mi ou LocalDevVPN) est allumé, avec l'adresse 10.7.0.1. S'il l'est, coupe-le et rallume-le, puis réessaie.")
         } else if text.contains("0xe8008015") || text.contains("valid provisioning profile") {
             append("→ iOS refuse le profil utilisé pour signer : l'iPhone n'est pas dans le profil, le profil ne couvre pas cet identifiant d'app, ou le certificat a été révoqué. Avec un certificat importé, vérifie-le dans Compte › Signé avec ; sinon re-signe avec ton identifiant Apple.")
         } else if text.contains("anisette") || (text.contains("provision") && !text.contains("profile")) {
@@ -1252,7 +1250,8 @@ final class AppModel: ObservableObject {
             DispatchQueue.main.async {
                 if self?.step != text { self?.append("Étape : \(text)"); self?.updateStepChanged(text) }
                 self?.step = text
-                self?.progress = fraction
+                // Pas plus d'un affichage par pour cent : chaque changement redessine l'écran.
+                if let self, abs(self.progress - fraction) >= 0.01 || fraction >= 1 { self.progress = fraction }
             }
         }
         prompts.twoFactor = { [weak self] info in self?.ask(.twoFactor, info) }
@@ -1343,8 +1342,9 @@ final class AppModel: ObservableObject {
         let due = appsToRefresh
         // Re-signer Solo ferme l'app, donc arrête la position simulée : jamais tout seul pendant une simulation.
         let selfDue = selfNeedsRefresh && !((trigger == .open || trigger == .background) && GPSModel.shared.isActive)
-        // LocalDevVPN ne marche qu'en Wi‑Fi : sans Wi‑Fi, on attend, sans erreur ni notification.
-        if (!due.isEmpty || selfDue), !WiFi.isConnected {
+        // Sans Wi‑Fi (ni VPN allumé pour l'essai en données mobiles), on attend, sans erreur ni notification.
+        let ready = trigger == .manual || trigger == .shortcut ? WiFi.canUseTunnel : WiFi.tunnelIsLikely
+        if (!due.isEmpty || selfDue), !ready {
             lastAutoSummary = String(localized: "En attente du Wi‑Fi : la re-signature se fera dès que l'iPhone sera en Wi‑Fi.")
             if trigger != .open { append(lastAutoSummary) }
             if trigger == .manual || trigger == .shortcut { wifiPrompt = WiFiPrompt(queued: lastAutoSummary) }
@@ -1364,7 +1364,7 @@ final class AppModel: ObservableObject {
 
         var done: [String] = []
         for app in due {
-            // Toute seule, sans confirmation : seulement avec LocalDevVPN.
+            // Toute seule, sans confirmation : seulement avec le VPN.
             guard await install(app, direct: false) else {
                 lastAutoSummary = "Échec pour \(app.name) : \(lastError)"
                 Self.notify("Re-signature impossible", "\(app.name) : \(lastError)")
@@ -1594,7 +1594,7 @@ final class AppModel: ObservableObject {
             if lastError.contains("Wi‑Fi") {
                 logUpdate("Connecte l'iPhone à un Wi‑Fi, puis touche « Réessayer ».", error: true)
             } else if lastError.contains("Tunnel") || lastError.contains("appairage") {
-                logUpdate("Vérifie que LocalDevVPN est connecté, puis réessaie.", error: true)
+                logUpdate("Vérifie que ton VPN (Clash Mi ou LocalDevVPN) est allumé, puis réessaie.", error: true)
             }
         }
     }

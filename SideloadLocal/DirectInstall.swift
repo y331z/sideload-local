@@ -2,7 +2,7 @@ import SwiftUI
 import UIKit
 import Security
 
-/// Comment installer : par LocalDevVPN, ou par un lien qu'iOS ouvre lui-même (sans VPN, marche en 4G).
+/// Comment installer : par le VPN, ou par un lien qu'iOS ouvre lui-même (sans VPN, marche en 4G).
 enum InstallMethod: String, CaseIterable, Identifiable {
     /// Certificat importé : sans VPN. Compte Apple gratuit : LocalDevVPN.
     case automatic, direct, vpn
@@ -15,7 +15,7 @@ enum InstallMethod: String, CaseIterable, Identifiable {
         switch self {
         case .automatic: return "Automatique (conseillé)"
         case .direct: return "Toujours sans VPN"
-        case .vpn: return "Toujours avec LocalDevVPN"
+        case .vpn: return "Toujours avec le VPN"
         }
     }
 }
@@ -360,7 +360,7 @@ struct DirectInstallView: View {
     @ViewBuilder private var waiting: some View {
         Text("Touche « Installer » dans la fenêtre d'iOS.").font(.headline).multilineTextAlignment(.center)
         if install.isTrial {
-            note("C'est un essai : avec un compte Apple gratuit, iOS refuse sans doute cette méthode. S'il affiche une erreur, installe avec LocalDevVPN.")
+            note("C'est un essai : avec un compte Apple gratuit, iOS refuse sans doute cette méthode. S'il affiche une erreur, installe avec le VPN.")
         }
         wide("Redemander à iOS") { install.ask() }
         Button("Rien ne s'affiche ? Passer par Safari") { install.askInSafari() }
@@ -379,12 +379,12 @@ struct DirectInstallView: View {
     @ViewBuilder private var refused: some View {
         Text("iOS a refusé l'app.").font(.headline)
         if install.isTrial {
-            note("C'est probablement à cause du compte Apple gratuit. Avec LocalDevVPN, la même app s'installe.")
+            note("C'est probablement à cause du compte Apple gratuit. Avec le VPN, la même app s'installe.")
         } else {
             note("Le plus souvent : certificat révoqué, iPhone absent du profil, ou identifiant d'app non couvert par le profil. Vérifie le certificat dans Compte.")
         }
         if AppModel.shared.hasPairing {
-            wide("Installer avec LocalDevVPN") { install.finish(.useVPN) }
+            wide("Installer avec le VPN") { install.finish(.useVPN) }
         }
         Button("Réessayer sans VPN") { Task { await install.prepare() } }
         Button("Fermer") { install.finish(.cancelled) }
@@ -478,7 +478,7 @@ struct InstallMethodSection: View {
         } header: {
             Text("Installation")
         } footer: { InfoNote {
-            Text("Automatique : sans VPN pour les apps signées avec un certificat importé, avec LocalDevVPN pour un compte Apple gratuit. Sans VPN, ça marche aussi en données mobiles, mais iOS demande une confirmation à chaque fois.")
+            Text("Automatique : sans VPN pour les apps signées avec un certificat importé, avec le VPN pour un compte Apple gratuit. Sans VPN, ça marche aussi en données mobiles, mais iOS demande une confirmation à chaque fois.")
         } }
     }
 }

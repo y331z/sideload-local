@@ -861,13 +861,14 @@ struct LinkFlowView: View {
 /// État court : « Wi‑Fi » en vert, « Données mobiles » en orange.
 struct ConnectionBadge: View {
     @ObservedObject private var network = NetworkMonitor.shared
+    @AppStorage(WiFi.trialKey) private var cellularTrial = true
 
     var body: some View {
         HStack(spacing: 5) {
             Image(systemName: network.wifi ? "wifi" : network.cellular ? "antenna.radiowaves.left.and.right" : "wifi.slash")
             Text(network.summary)
         }
-        .foregroundStyle(network.wifi ? .green : .orange)
+        .foregroundStyle(network.wifi || (cellularTrial && network.vpn) ? .green : .orange)
     }
 }
 
@@ -875,15 +876,18 @@ struct ConnectionBadge: View {
 struct WiFiBanner: View {
     @EnvironmentObject private var model: AppModel
     @ObservedObject private var network = NetworkMonitor.shared
+    @AppStorage(WiFi.trialKey) private var cellularTrial = true
 
     var body: some View {
-        if !network.wifi, !model.usesDirect(model.defaultCertificate) {
+        if !network.wifi, !(cellularTrial && network.vpn), !model.usesDirect(model.defaultCertificate) {
             Section {
                 NavigationLink { ConnectionView() } label: {
                     VStack(alignment: .leading, spacing: 3) {
-                        Label(network.online ? "Données mobiles : Wi‑Fi requis" : "Hors ligne", systemImage: "wifi.exclamationmark")
+                        Label(!network.online ? "Hors ligne" : cellularTrial ? "Données mobiles : allume ton VPN" : "Données mobiles : Wi‑Fi requis", systemImage: "wifi.exclamationmark")
                             .font(.subheadline.bold()).foregroundStyle(.orange)
-                        Text(model.waitingForWiFi.isEmpty
+                        Text(cellularTrial
+                             ? String(localized: "Allume Clash Mi pour installer ou re-signer sans Wi‑Fi (essai).")
+                             : model.waitingForWiFi.isEmpty
                              ? String(localized: "Installer et re-signer attendent le Wi‑Fi. Signer en IPA, sources et mises à jour marchent.")
                              : String(localized: "\(model.waitingForWiFi.count) installation(s) en attente du Wi‑Fi."))
                             .font(.caption).foregroundStyle(.secondary)
@@ -898,6 +902,7 @@ struct WiFiBanner: View {
 struct ConnectionView: View {
     @EnvironmentObject private var model: AppModel
     @ObservedObject private var network = NetworkMonitor.shared
+    @AppStorage(WiFi.trialKey) private var cellularTrial = true
 
     var body: some View {
         List {
@@ -905,21 +910,29 @@ struct ConnectionView: View {
                 status("Wi‑Fi", network.wifi ? String(localized: "Connecté") : String(localized: "Non connecté"), ok: network.wifi)
                 status("Données mobiles", network.cellular ? String(localized: "Disponibles") : String(localized: "Indisponibles"), ok: network.cellular)
                 status("Internet", network.online ? String(localized: "Accessible") : String(localized: "Hors ligne"), ok: network.online)
-                status("LocalDevVPN (iPhone)", network.wifi ? String(localized: "Utilisable") : String(localized: "Wi‑Fi requis"), ok: network.wifi)
+                status("VPN", network.vpn ? String(localized: "Connecté") : String(localized: "Non détecté"), ok: network.vpn)
             } header: {
                 Text("État")
             } footer: { InfoNote {
-                Text("LocalDevVPN ne marche qu'en Wi‑Fi (allumer le Wi‑Fi sans se connecter à un réseau ne suffit pas). Sans Wi‑Fi, tout ce qui parle à l'iPhone attend ; ce qui ne parle qu'à Internet marche aussi en données mobiles. Les installations en attente partent toutes seules dès que le Wi‑Fi revient, l'app ouverte.")
+                Text("Installer, re-signer et simuler la position passent par le VPN. Le reste marche aussi en données mobiles.")
             } }
+
+            Section {
+                Toggle(isOn: $cellularTrial) { Label("Essayer sans Wi‑Fi", systemImage: "antenna.radiowaves.left.and.right") }
+            } footer: {
+                Text("Essai avec Clash Mi. Coupe le Wi‑Fi, allume le VPN, puis touche « Tester la connexion à l'iPhone ». Si ça échoue : VPN allumé, active le mode Avion quelques secondes, désactive-le, puis réessaie. Éteint, Solo demande le Wi‑Fi comme avant.")
+            }
 
             Section("En données mobiles") {
                 capability("Signer une app en IPA (Fichiers)", works: true)
                 capability("Mises à jour des apps, sources, téléchargements", works: true)
                 capability("Comptes Apple, certificats, identifiants d'app", works: true)
                 capability("Installer une app sans VPN", works: true)
-                capability("Installer ou re-signer avec LocalDevVPN", works: false)
-                capability("Mettre à jour Solo", works: false)
-                capability("Détecter les apps de l'iPhone", works: false)
+                if !cellularTrial {
+                    capability("Installer ou re-signer avec le VPN", works: false)
+                    capability("Mettre à jour Solo", works: false)
+                    capability("Détecter les apps de l'iPhone", works: false)
+                }
             }
 
             if !model.waitingForWiFi.isEmpty {

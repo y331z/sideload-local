@@ -110,7 +110,7 @@ extension AppModel {
         let delegate = DownloadProgress { [weak self] fraction in
             Task { @MainActor in
                 guard let self, self.busyApp == id else { return }
-                self.progress = fraction
+                if abs(self.progress - fraction) >= 0.01 || fraction >= 1 { self.progress = fraction }
             }
         }
         let (temp, response) = try await URLSession.shared.download(from: url, delegate: delegate)
@@ -227,11 +227,8 @@ extension AppModel {
             let ticker = Task { @MainActor [weak self] in
                 while !Task.isCancelled, let self {
                     let fake = min(1, Date().timeIntervalSince(start) / 1.2)
-                    if let real = self.downloadFraction {
-                        self.linkProgress = max(min(fake, 0.3), 0.3 + 0.7 * real)
-                    } else {
-                        self.linkProgress = fake
-                    }
+                    let value = self.downloadFraction.map { max(min(fake, 0.3), 0.3 + 0.7 * $0) } ?? fake
+                    if abs(self.linkProgress - value) >= 0.01 { self.linkProgress = value }
                     try? await Task.sleep(for: .milliseconds(30))
                 }
             }
