@@ -27,7 +27,7 @@ struct RemoteIcon: View {
 }
 
 /// Une app du Store, avec la source d'où elle vient.
-struct StoreApp: Identifiable, Hashable {
+struct StoreApp: Identifiable, Hashable, Codable {
     var id: String { "\(link)#\(app.bundleID)#\(app.versions.first?.url.absoluteString ?? "")" }
     let app: SourceClient.CatalogApp
     let link: String
@@ -36,6 +36,8 @@ struct StoreApp: Identifiable, Hashable {
     /// Trouvée par un lien : dépôt GitHub, ou fichier .ipa direct (`isFile`).
     var repository: String?
     var isFile = false
+    /// Bibliothèques ajoutées, si l'IPA a déjà été lue.
+    var files: [String]?
 
     /// Où chercher ses prochaines versions.
     var updateSource: UpdateSource? {
@@ -58,49 +60,183 @@ struct StoreApp: Identifiable, Hashable {
 @MainActor
 final class StoreModel: ObservableObject {
     static let shared = StoreModel()
+
+    private struct Content {
+        let name: String
+        var apps: [StoreApp]
+    }
+
     @Published private(set) var apps: [StoreApp] = []
     @Published private(set) var loading = false
     /// Sources qui n'ont pas répondu.
     @Published private(set) var failed: [String] = []
     /// Nom annoncé par chaque source lue.
     @Published private(set) var names: [String: String] = [:]
+    /// Lien en cours d'ajout : son site, et ce que Solo est en train d'y faire.
+    @Published private(set) var adding: String?
+    @Published private(set) var addingStep: LocalizedStringKey = "Lecture de la page…"
+    /// Résultat du dernier ajout, affiché quelques secondes.
+    @Published private(set) var notice: String?
+
+    /// Dernier contenu lu de chaque source. Une source qui ne répond pas garde le sien.
+    private var contents: [String: Content] = [:]
+    private var pages: [String: SavedPage]
     private var loadedLinks: [String] = []
     private var loadedAt = Date.distantPast
+    private var running: Task<Void, Never>?
 
+    private init() {
+        pages = PageStore.load()
+        for (link, page) in pages { contents[link] = Content(name: page.name, apps: page.apps) }
+    }
+
+    func tweaks(_ link: String) -> [URL] { pages[link]?.tweaks ?? [] }
+
+    /// La lecture a sa propre tâche : SwiftUI annule celle d'un écran qu'on quitte ou qui se
+    /// redessine pendant « tirer pour actualiser », et toutes les sources échouaient d'un coup.
     func load(force: Bool = false) async {
+        if let running { await running.value }
         let links = SourceStore.userSources
-        guard !loading, force || links != loadedLinks || Date().timeIntervalSince(loadedAt) > 3600 else { return }
+        guard force || links != loadedLinks || Date().timeIntervalSince(loadedAt) > 3600 else { return }
+        // Un autre appel a pu démarrer pendant l'attente.
+        if let running { return await running.value }
+        let task = Task { await read(links, force: force) }
+        running = task
+        await task.value
+    }
+
+    private func read(_ links: [String], force: Bool) async {
         loading = true
-        defer {
-            loading = false
-            // Source ajoutée ou supprimée pendant la lecture : on relit.
-            if SourceStore.userSources != links { Task { await load() } }
-        }
-        let results = await withTaskGroup(of: (Int, String, SourceClient.Catalog?).self) { group in
-            for (i, link) in links.enumerated() {
+        defer { loading = false; running = nil }
+        let stale = Date().addingTimeInterval(-24 * 3600)
+        let websites = links.filter { pages[$0] != nil }
+        var unreachable: [String] = []
+        var unknown: [String] = []
+        await withTaskGroup(of: (String, Result<SourceClient.Catalog, Error>).self) { group in
+            for link in links where pages[link] == nil {
                 group.addTask {
-                    guard let url = URL(string: link) else { return (i, link, nil) }
-                    return (i, link, try? await SourceClient.catalog(url))
+                    guard let url = URL(string: link) else { return (link, .failure(EngineError(message: "Lien invalide."))) }
+                    do { return (link, .success(try await SourceClient.catalog(url))) } catch { return (link, .failure(error)) }
                 }
             }
-            var all: [(Int, String, SourceClient.Catalog?)] = []
-            for await result in group { all.append(result) }
-            return all.sorted { $0.0 < $1.0 }
-        }
-        var list: [StoreApp] = []
-        var bad: [String] = []
-        for (_, link, catalog) in results {
-            guard let catalog else { bad.append(SourceStore.name(link)); continue }
-            names[link] = catalog.name
-            var seen = Set<String>()
-            for app in catalog.apps where !app.versions.isEmpty && seen.insert(app.bundleID + "#" + app.name + "#" + (app.versions.first?.version ?? "")).inserted {
-                list.append(StoreApp(app: app, link: link, sourceName: catalog.name, featured: catalog.featured.contains(app.bundleID)))
+            for await (link, result) in group {
+                switch result {
+                case .success(let catalog): contents[link] = Self.content(catalog, link)
+                case .failure(let error):
+                    // Une page web, pas une source (par exemple après la restauration d'une sauvegarde).
+                    if (error as NSError).domain == NSCocoaErrorDomain, contents[link] == nil { unknown.append(link) } else { unreachable.append(link) }
+                }
             }
         }
-        apps = list
-        failed = bad
+        rebuild()
+        for link in unknown + websites.filter({ force || (pages[$0]?.date ?? .distantPast) < stale }) {
+            guard let url = URL(string: link) else { continue }
+            let scanner = LinkScanner(link: link) { _ in }
+            await scanner.scan(url)
+            if scanner.apps.isEmpty, scanner.tweaks.isEmpty { unreachable.append(link) } else { await keep(scanner, link: link, url: url) }
+        }
+        failed = links.filter { unreachable.contains($0) }.map { SourceStore.name($0) }
         loadedLinks = links
         loadedAt = Date()
+        rebuild()
+    }
+
+    private static func content(_ catalog: SourceClient.Catalog, _ link: String) -> Content {
+        var seen = Set<String>()
+        let apps = catalog.apps.filter { app in
+            !app.versions.isEmpty && seen.insert(app.bundleID + "#" + app.name + "#" + (app.versions.first?.version ?? "")).inserted
+        }
+        return Content(name: catalog.name, apps: apps.map {
+            StoreApp(app: $0, link: link, sourceName: catalog.name, featured: catalog.featured.contains($0.bundleID))
+        })
+    }
+
+    /// Met le Store à jour, dans l'ordre des sources.
+    private func rebuild() {
+        let links = SourceStore.userSources
+        names = contents.mapValues(\.name)
+        apps = links.flatMap { contents[$0]?.apps ?? [] }
+    }
+
+    // MARK: Ajouter un lien
+
+    /// Site ou source : tout ce qu'on y trouve va directement dans le Store. Rend l'erreur s'il n'y a rien.
+    func add(_ url: URL) async -> String? {
+        guard adding == nil else { return String(localized: "Une autre opération est en cours.") }
+        let link = url.absoluteString
+        adding = url.host ?? link
+        addingStep = "Lecture de la page…"
+        notice = nil
+        defer { adding = nil }
+        let scanner = LinkScanner(link: link) { [weak self] in self?.addingStep = $0 }
+        await scanner.scan(url)
+        guard !scanner.isEmpty else {
+            return scanner.problem ?? String(localized: "Solo n'a trouvé aucun lien vers une app, une source ou un dépôt.")
+        }
+        var count = 0
+        for (link, catalog) in scanner.sources {
+            let content = Self.content(catalog, link)
+            contents[link] = content
+            count += content.apps.count
+            AppModel.shared.addUserSource(link)
+            AppModel.shared.append("Source ajoutée : \(catalog.name) (\(content.apps.count) app(s)).")
+        }
+        if !scanner.apps.isEmpty || !scanner.tweaks.isEmpty {
+            count += scanner.apps.count
+            AppModel.shared.addUserSource(link)
+            await keep(scanner, link: link, url: url)
+        }
+        rebuild()
+        show(String(localized: "\(count) app(s) dans le Store depuis \(url.host ?? link)."))
+        return nil
+    }
+
+    private func show(_ text: String) {
+        notice = text
+        Task {
+            try? await Task.sleep(for: .seconds(6))
+            if notice == text { notice = nil }
+        }
+    }
+
+    /// Garde les apps d'une page : visibles tout de suite, puis complétées une à une (nom, icône, tweaks).
+    private func keep(_ scanner: LinkScanner, link: String, url: URL) async {
+        let name = url.host ?? link
+        // Déjà lues la dernière fois : pas besoin de relire leur IPA.
+        let before = Dictionary((pages[link]?.apps ?? []).compactMap { item in item.app.versions.first.map { ($0.url, item) } }, uniquingKeysWith: { a, _ in a })
+        let list = scanner.apps.map { item in item.app.versions.first.flatMap { before[$0.url] } ?? item }
+        contents[link] = Content(name: name, apps: list)
+        pages[link] = SavedPage(link: link, name: name, apps: list, tweaks: scanner.tweaks, date: Date())
+        rebuild()
+        PageStore.save(pages)
+        Task { await complete(link) }
+    }
+
+    private func complete(_ link: String) async {
+        let missing = (contents[link]?.apps ?? []).filter { $0.files == nil }.compactMap { $0.app.versions.first?.url }
+        guard !missing.isEmpty else { return }
+        await withTaskGroup(of: (URL, RemoteDetails?).self) { group in
+            for file in missing { group.addTask { (file, await RemoteIPA.shared.details(file)) } }
+            for await (file, details) in group {
+                // La source a pu être supprimée entre-temps.
+                guard let details, let i = contents[link]?.apps.firstIndex(where: { $0.app.versions.first?.url == file }),
+                      let item = contents[link]?.apps[i] else { continue }
+                contents[link]?.apps[i] = item.completed(with: details)
+                rebuild()
+            }
+        }
+        guard let list = contents[link]?.apps, pages[link] != nil else { return }
+        pages[link]?.apps = list
+        PageStore.save(pages)
+    }
+
+    /// Source supprimée : ses apps quittent le Store tout de suite.
+    func remove(_ link: String) {
+        contents[link] = nil
+        if pages.removeValue(forKey: link) != nil { PageStore.save(pages) }
+        failed.removeAll { $0 == SourceStore.name(link) }
+        loadedLinks = SourceStore.userSources
+        rebuild()
     }
 }
 

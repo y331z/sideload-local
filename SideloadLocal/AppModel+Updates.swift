@@ -209,10 +209,11 @@ extension AppModel {
     func startLink(_ text: String) {
         let t = LinkGrabber.completed(text)
         guard !t.isEmpty else { return }
-        // Page web ou source : la liste s'ouvre tout de suite et se remplit au fur et à mesure.
+        // Site ou source : tout va directement dans le Store.
         if let url = URL(string: t), url.pathExtension.lowercased() != "ipa", let source = UpdateSource.parse(t), source.kind == .altstore {
-            guard linkTask == nil else { linkMessage = String(localized: "Une autre opération est en cours."); return }
-            linkFlow = .page(url)
+            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+            tab = 3
+            Task { if let problem = await StoreModel.shared.add(url) { linkMessage = problem } }
             return
         }
         runLinkFlow(title: String(localized: "Lecture du lien…")) { model in
@@ -274,7 +275,7 @@ extension AppModel {
         guard let source = UpdateSource.parse(t) else { throw EngineError(message: String(localized: "Lien non reconnu.")) }
         switch source.kind {
         case .altstore:
-            return .page(url)
+            throw EngineError(message: String(localized: "Lien non reconnu.")) // déjà traité par startLink
         case .github:
             let repo = source.location.components(separatedBy: "/")
             let result = try await SourceClient.githubVersions(repo: source.location, appName: repo.last ?? "")
@@ -328,7 +329,7 @@ extension AppModel {
         guard let flow = linkFlow else { return }
         linkFlow = nil
         switch flow {
-        case .loading, .page: return
+        case .loading: return
         case .app(let p):
             if let icon = p.icon { try? FileManager.default.removeItem(at: icon) }
             do {
@@ -371,6 +372,7 @@ extension AppModel {
 
     func removeUserSource(_ url: String) {
         SourceStore.userSources = SourceStore.userSources.filter { $0 != url }
+        StoreModel.shared.remove(url)
         objectWillChange.send()
     }
 

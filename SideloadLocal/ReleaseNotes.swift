@@ -11,6 +11,10 @@ struct ReleaseNote: Identifiable {
 
 enum ReleaseNotes {
     static let all: [ReleaseNote] = [
+        ReleaseNote(version: "3.2.1",
+                    new: ["Ajouter un lien est direct : colle l'adresse d'un site ou d'une source, ses apps arrivent dans le Store.",
+                          "Store › Sources : la liste d'une source montre la description et les tweaks de chaque app."],
+                    fixes: ["Actualiser le Store ne le vide plus : une source qui ne répond pas garde ses apps."]),
         ReleaseNote(version: "3.2.0",
                     new: ["Nouvelle interface du Sideload : un Store avec les catégories en onglets, les apps à la une et les nouveautés.",
                           "En bas : Découvrir, Bibliothèque (tes apps) et la recherche. Le compte et les réglages sont en haut de la bibliothèque.",

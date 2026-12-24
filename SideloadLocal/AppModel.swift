@@ -49,8 +49,6 @@ struct LinkPreview {
 enum LinkFlow: Identifiable {
     case loading(String)
     case app(LinkPreview)
-    /// Page web ou source : liste de tout ce qu'on y trouve.
-    case page(URL)
     /// Toujours le même : la fenêtre reste ouverte et passe du chargement à l'aperçu.
     var id: String { "lien" }
 }

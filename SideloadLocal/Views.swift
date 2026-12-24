@@ -229,8 +229,10 @@ struct AppsView: View {
             }
             .homeButton()
             .refreshable {
-                await model.scanIPAs()
-                await model.detectInstalledApps(manual: true)
+                await uninterrupted {
+                    await model.scanIPAs()
+                    await model.detectInstalledApps(manual: true)
+                }
             }
             .toolbar {
                 ToolbarItemGroup(placement: .topBarTrailing) {
@@ -549,6 +551,13 @@ struct AppIconView: View {
         .overlay(RoundedRectangle(cornerRadius: size * 0.225, style: .continuous).stroke(Color.primary.opacity(0.08), lineWidth: 0.5))
         .accessibilityHidden(true)
     }
+}
+
+/// « Tirer pour actualiser » jusqu'au bout : SwiftUI annule sa tâche si l'écran se redessine
+/// pendant la lecture, et les demandes en cours échouaient.
+@MainActor
+func uninterrupted(_ work: @escaping @MainActor () async -> Void) async {
+    await Task { await work() }.value
 }
 
 // MARK: - Compte
@@ -1016,7 +1025,7 @@ struct UpdateView: View {
         .navigationTitle("Mises à jour")
         .navigationBarTitleDisplayMode(.inline)
         .task { if case .idle = model.updatePhase { await model.checkForUpdate(manual: true) } }
-        .refreshable { if !model.isUpdating { await model.checkForUpdate(manual: true) } }
+        .refreshable { await uninterrupted { if !model.isUpdating { await model.checkForUpdate(manual: true) } } }
     }
 
     @ViewBuilder private var status: some View {
@@ -1292,7 +1301,7 @@ struct AppIDsView: View {
         .overlay { if model.accountLoading { ProgressView() } }
         .navigationTitle("Identifiants d'app")
         .task { await model.loadAppIDs() }
-        .refreshable { await model.loadAppIDs() }
+        .refreshable { await uninterrupted { await model.loadAppIDs() } }
         .confirmationDialog("Supprimer cet identifiant ?", isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } }), titleVisibility: .visible, presenting: pending) { item in
             Button("Supprimer \(item.bundleID)", role: .destructive) { Task { await model.deleteAppID(item) } }
         } message: { item in
@@ -1337,7 +1346,7 @@ struct CertificatesView: View {
         .overlay { if model.accountLoading { ProgressView() } }
         .navigationTitle("Certificats")
         .task { await model.loadCertificates() }
-        .refreshable { await model.loadCertificates() }
+        .refreshable { await uninterrupted { await model.loadCertificates() } }
         .confirmationDialog("Révoquer ce certificat ?", isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } }), titleVisibility: .visible, presenting: pending) { cert in
             Button("Révoquer « \(cert.ours ? "cet iPhone" : cert.machine) »", role: .destructive) { Task { await model.revoke(cert) } }
         } message: { cert in

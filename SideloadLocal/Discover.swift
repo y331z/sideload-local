@@ -254,6 +254,7 @@ struct StoreView: View {
     @ObservedObject private var downloads = DownloadManager.shared
     @State private var page = Page.discover
     @State private var adding = false
+    @State private var link = ""
     @State private var path: [StoreRoute] = []
 
     private var featured: [StoreApp] {
@@ -283,14 +284,22 @@ struct StoreView: View {
                 Color.clear.frame(height: 0).background(Color(.systemGroupedBackground), ignoresSafeAreaEdges: .top)
             }
             .toolbar(.hidden, for: .navigationBar)
+            // Un lien vient d'être ajouté : on montre le Store, où ses apps arrivent.
+            .onChange(of: store.adding) { _, host in
+                guard host != nil else { return }
+                path = []
+                page = .discover
+            }
             .navigationDestination(for: StoreRoute.self) { StoreRouteView(route: $0) }
             .modifier(AddSourceSheet(isPresented: $adding))
             .task(id: SourceStore.userSources) { await store.load() }
             // Retour de « Mes sources » : une source a pu être ajoutée.
             .onAppear { Task { await store.load() } }
             .refreshable {
-                await store.load(force: true)
-                await model.checkAppUpdates(manual: true)
+                await uninterrupted {
+                    await store.load(force: true)
+                    await model.checkAppUpdates(manual: true)
+                }
             }
         }
     }
@@ -320,6 +329,21 @@ struct StoreView: View {
     // MARK: Découvrir
 
     @ViewBuilder private var discover: some View {
+        if let host = store.adding {
+            HStack(spacing: 12) {
+                ProgressView()
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Ajout de \(host)").font(.body.weight(.medium)).lineLimit(1)
+                    Text(store.addingStep).font(.subheadline).foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
+            }
+            .modifier(StoreCard())
+        } else if let notice = store.notice {
+            Label(notice, systemImage: "checkmark.circle.fill").font(.subheadline.weight(.medium)).foregroundStyle(.green)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .modifier(StoreCard())
+        }
         if !model.appsWithUpdates.isEmpty {
             VStack(alignment: .leading, spacing: 12) {
                 NavigationLink(value: StoreRoute.sources) {
@@ -336,7 +360,7 @@ struct StoreView: View {
             }
             .modifier(StoreCard())
         }
-        if store.apps.isEmpty { empty }
+        if store.apps.isEmpty, store.adding == nil { empty }
         if !store.failed.isEmpty {
             Label("Sources injoignables : \(store.failed.joined(separator: ", "))", systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(.orange)
         }
@@ -394,6 +418,16 @@ struct StoreView: View {
     @ViewBuilder private var sources: some View {
         let links = SourceStore.userSources
         VStack(alignment: .leading, spacing: 16) {
+            HStack(spacing: 10) {
+                TextField("Colle le lien d'un site ou d'une source", text: $link)
+                    .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+                    .submitLabel(.done)
+                    .onSubmit(addLink)
+                Button("Ajouter", action: addLink)
+                    .buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
+                    .disabled(link.trimmingCharacters(in: .whitespaces).isEmpty || store.adding != nil)
+            }
+            .modifier(StoreCard())
             if !links.isEmpty {
                 VStack(spacing: 0) {
                     ForEach(links, id: \.self) { link in
@@ -404,12 +438,19 @@ struct StoreView: View {
                 .modifier(StoreCard())
             }
             Button { adding = true } label: {
-                Label("Ajouter une source", systemImage: "plus").font(.headline).frame(maxWidth: .infinity).padding(.vertical, 6)
+                Text("Sources proposées").font(.headline).frame(maxWidth: .infinity).padding(.vertical, 6)
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(.bordered)
             .buttonBorderShape(.capsule)
             NavigationLink(value: StoreRoute.sources) { Text("Gérer les sources et les mises à jour").frame(maxWidth: .infinity) }
         }
+    }
+
+    private func addLink() {
+        let text = link.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
+        link = ""
+        model.startLink(text)
     }
 
     private func sourceRow(_ link: String) -> some View {
@@ -432,7 +473,6 @@ struct StoreView: View {
         .contextMenu {
             Button(role: .destructive) {
                 model.removeUserSource(link)
-                Task { await store.load() }
             } label: { Label("Supprimer", systemImage: "trash") }
         }
     }

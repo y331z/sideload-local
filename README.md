@@ -156,6 +156,12 @@ Structure :
 
 ## Nouveautés
 
+### 3.2.1
+
+- **Ajouter un lien est direct** : colle l'adresse d'un site ou d'une source (Store › Sources, ou Bibliothèque › +), ses apps arrivent dans le Store.
+- La liste d'une source montre la description et les tweaks de chaque app.
+- Corrigé : actualiser le Store pouvait le vider et annoncer toutes les sources injoignables.
+
 ### 3.2.0
 
 - **Nouvelle interface du Sideload** : un Store avec les catégories en onglets, les apps à la une et les nouveautés ; tes sources sont juste à côté du titre.

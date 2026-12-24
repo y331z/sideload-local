@@ -135,70 +135,64 @@ final class PageRenderer: NSObject, WKNavigationDelegate {
 
 // MARK: - Recherche des liens
 
+/// Cherche tout ce qu'une adresse contient : sources, apps et fichiers de tweaks.
 @MainActor
-final class GrabModel: ObservableObject {
-    struct Source: Identifiable {
-        var id: String { link }
-        let link: String
-        let name: String
-        let count: Int
+final class LinkScanner {
+    private(set) var sources: [(link: String, catalog: SourceClient.Catalog)] = []
+    /// Apps qui ne viennent d'aucune source : fichiers .ipa et dépôts GitHub.
+    private(set) var apps: [StoreApp] = []
+    private(set) var tweaks: [URL] = []
+    private(set) var problem: String?
+    private let link: String
+    private let step: (LocalizedStringKey) -> Void
+    private var known = Set<URL>()
+
+    init(link: String, step: @escaping (LocalizedStringKey) -> Void) {
+        self.link = link
+        self.step = step
     }
 
-    @Published private(set) var apps: [StoreApp] = []
-    @Published private(set) var sources: [Source] = []
-    @Published private(set) var tweaks: [URL] = []
-    /// Ce qui se passe en ce moment ; nil quand c'est fini.
-    @Published private(set) var step: LocalizedStringKey?
-    @Published private(set) var problem: String?
-    @Published private(set) var skipped = 0
-    private var started = false
+    var isEmpty: Bool { apps.isEmpty && sources.isEmpty && tweaks.isEmpty }
 
-    private var isEmpty: Bool { apps.isEmpty && sources.isEmpty && tweaks.isEmpty }
-
-    func load(_ url: URL) async {
-        guard !started else { return }
-        started = true
-        defer { step = nil }
-        step = "Lecture de la page…"
+    func scan(_ url: URL) async {
+        step("Lecture de la page…")
         var pages: [URL] = []
         do {
             let page = try await Self.fetch(url)
             if Self.isJSON(page.data) {
-                step = "Vérification des liens…"
                 await resolve(LinkGrabber.Found(sources: [url]))
                 if !isEmpty { return }
             }
             let found = LinkGrabber.read(String(decoding: page.data, as: UTF8.self), base: page.url)
             pages = found.pages
-            step = "Vérification des liens…"
+            step("Vérification des liens…")
             await resolve(found)
         } catch {
             problem = error.localizedDescription
         }
-        if isEmpty, !Task.isCancelled {
-            step = "Ouverture de la page comme dans Safari…"
+        if isEmpty {
+            step("Ouverture de la page comme dans Safari…")
             if let html = await PageRenderer().html(url) {
                 let found = LinkGrabber.read(html, base: url)
                 pages += found.pages.filter { !pages.contains($0) }
                 await resolve(found)
             }
         }
-        if isEmpty, !pages.isEmpty, !Task.isCancelled {
-            step = "Recherche dans les autres pages du site…"
+        if isEmpty, !pages.isEmpty {
+            step("Recherche dans les autres pages du site…")
             await resolve(await Self.follow(pages))
         }
-        if !isEmpty { problem = nil }
     }
 
-    /// Vérifie chaque lien et l'ajoute à la liste dès qu'il a répondu.
+    /// Vérifie chaque lien trouvé.
     private func resolve(_ found: LinkGrabber.Found) async {
         for url in found.tweaks where !tweaks.contains(url) { tweaks.append(url) }
         await withTaskGroup(of: (String, SourceClient.Catalog?).self) { group in
             for url in found.sources.prefix(12) { group.addTask { (url.absoluteString, try? await SourceClient.catalog(url)) } }
             for await (link, catalog) in group {
                 guard let catalog, !catalog.apps.isEmpty, !sources.contains(where: { $0.link == link }) else { continue }
-                sources.append(Source(link: link, name: catalog.name, count: catalog.apps.count))
-                add(catalog.apps.filter { !$0.versions.isEmpty }.map { StoreApp(app: $0, link: link, sourceName: catalog.name, featured: false) })
+                sources.append((link, catalog))
+                for app in catalog.apps { known.formUnion(app.versions.map(\.url)) }
             }
         }
         await withTaskGroup(of: (String, SourceVersions?).self) { group in
@@ -210,11 +204,11 @@ final class GrabModel: ObservableObject {
             }
             for await (repository, result) in group {
                 let parts = repository.split(separator: "/").map(String.init)
-                guard let versions = result?.versions, !versions.isEmpty, parts.count == 2 else { skipped += 1; continue }
+                guard let versions = result?.versions, !versions.isEmpty, parts.count == 2 else { continue }
                 let latest = versions.first { !$0.prerelease } ?? versions[0]
                 let app = SourceClient.CatalogApp(bundleID: latest.url.absoluteString, name: parts[1], developer: parts[0], subtitle: "",
                                                   iconURL: URL(string: "https://github.com/\(parts[0]).png"), versions: [latest], about: latest.notes)
-                add([StoreApp(app: app, link: "https://github.com/\(repository)", sourceName: "GitHub", featured: false, repository: repository)])
+                add([StoreApp(app: app, link: link, sourceName: "GitHub", featured: false, repository: repository)])
             }
         }
         var files = found.apps
@@ -226,14 +220,13 @@ final class GrabModel: ObservableObject {
             let name = (part as NSString).deletingPathExtension
             let version = AvailableVersion(version: "", url: url, notes: "", size: 0, sourceName: url.host ?? "")
             let app = SourceClient.CatalogApp(bundleID: url.absoluteString, name: name, developer: url.host ?? "", subtitle: "", iconURL: nil, versions: [version])
-            return StoreApp(app: app, link: url.absoluteString, sourceName: url.host ?? "", featured: false, isFile: true)
+            return StoreApp(app: app, link: link, sourceName: url.host ?? "", featured: false, isFile: true)
         })
     }
 
-    /// Un même fichier peut être dans la page et dans sa source : une seule ligne, la plus complète.
+    /// Un même fichier peut être dans la page et dans sa source : une seule fois, celle de la source.
     private func add(_ new: [StoreApp]) {
-        var seen = Set(apps.compactMap { $0.app.versions.first?.url })
-        apps += new.filter { item in item.app.versions.first.map { seen.insert($0.url).inserted } ?? false }
+        apps += new.filter { item in item.app.versions.first.map { known.insert($0.url).inserted } ?? false }
     }
 
     private nonisolated static func follow(_ pages: [URL]) async -> LinkGrabber.Found {
@@ -278,117 +271,102 @@ final class GrabModel: ObservableObject {
     }
 }
 
-// MARK: - Écran
+// MARK: - Pages gardées
 
-/// Tout ce qu'une page contient : apps, sources et tweaks.
-struct GrabView: View {
-    @EnvironmentObject private var model: AppModel
-    @Environment(\.dismiss) private var dismiss
-    @StateObject private var grab = GrabModel()
-    @ObservedObject private var network = NetworkMonitor.shared
-    @State private var query = ""
-    let url: URL
+/// Apps trouvées sur une page web, gardées sur l'iPhone : une page n'est relue qu'à la demande
+/// ou une fois par jour.
+struct SavedPage: Codable {
+    let link: String
+    var name: String
+    var apps: [StoreApp]
+    var tweaks: [URL]
+    var date: Date
+}
 
-    var body: some View {
-        let text = query.trimmingCharacters(in: .whitespaces)
-        let shown = text.isEmpty ? grab.apps : grab.apps.filter { $0.matches(text) }
-        NavigationStack {
-            List {
-                if let step = grab.step {
-                    HStack(spacing: 10) { ProgressView(); Text(step).foregroundStyle(.secondary) }
-                }
-                if text.isEmpty, !grab.sources.isEmpty {
-                    Section("Sources") { ForEach(grab.sources) { source($0) } }
-                }
-                if !shown.isEmpty {
-                    Section("Apps (\(shown.count))") {
-                        // Lire chaque IPA d'une grande liste coûte des données : en Wi‑Fi seulement.
-                        ForEach(shown) { GrabRow(item: $0, inspects: network.wifi || $0.isFile || $0.repository != nil) }
-                    }
-                }
-                if text.isEmpty, !grab.tweaks.isEmpty {
-                    Section {
-                        ForEach(grab.tweaks, id: \.self) { file in
-                            Link(destination: file) { Label(file.lastPathComponent, systemImage: "puzzlepiece.extension") }
-                        }
-                    } header: { Text("Fichiers de tweaks") } footer: { Text("Un .deb ou un .dylib s'ajoute à une app depuis son écran, avec « Modifier l'app ».") }
-                }
-                if grab.skipped > 0, grab.step == nil {
-                    Text("\(grab.skipped) dépôt(s) sans IPA ignoré(s).").font(.caption).foregroundStyle(.secondary)
-                }
+enum PageStore {
+    private static var directory: URL {
+        let url = appSupport.appendingPathComponent("Pages", isDirectory: true)
+        try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        return url
+    }
+    private static var index: URL { directory.appendingPathComponent("pages.json") }
+
+    static func load() -> [String: SavedPage] {
+        guard let data = try? Data(contentsOf: index), let list = try? JSONDecoder().decode([SavedPage].self, from: data) else { return [:] }
+        var pages: [String: SavedPage] = [:]
+        for var page in list {
+            // Le dossier de l'app change d'adresse après une mise à jour : on retrouve l'icône par son nom.
+            page.apps = page.apps.map { item in
+                guard let icon = item.app.iconURL, icon.isFileURL else { return item }
+                return item.replacing(icon: directory.appendingPathComponent(icon.lastPathComponent))
             }
-            .overlay {
-                if grab.step == nil, grab.apps.isEmpty, grab.sources.isEmpty, grab.tweaks.isEmpty {
-                    ContentUnavailableView {
-                        Label("Aucune app sur cette page", systemImage: "link")
-                    } description: {
-                        Text(grab.problem ?? String(localized: "Solo n'a trouvé aucun lien vers une app, une source ou un dépôt."))
-                    } actions: {
-                        Link("Ouvrir dans Safari", destination: url)
-                    }
-                }
-            }
-            .navigationTitle(url.host ?? String(localized: "Liens trouvés"))
-            .navigationBarTitleDisplayMode(.inline)
-            .searchable(text: $query, prompt: "Filtrer")
-            .navigationDestination(for: StoreRoute.self) { StoreRouteView(route: $0) }
-            .toolbar { ToolbarItem(placement: .topBarLeading) { Button("Fermer") { dismiss() } } }
-            .task { await grab.load(url) }
+            pages[page.link] = page
+        }
+        return pages
+    }
+
+    static func save(_ pages: [String: SavedPage]) {
+        if let data = try? JSONEncoder().encode(Array(pages.values)) { try? data.write(to: index, options: .atomic) }
+        // Icônes qui ne servent plus à aucune page.
+        let used = Set(pages.values.flatMap(\.apps).compactMap { $0.app.iconURL }.filter(\.isFileURL).map(\.lastPathComponent))
+        for file in (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? [] where file.hasSuffix(".png") && !used.contains(file) {
+            let url = directory.appendingPathComponent(file)
+            // Une icône toute récente appartient peut-être à une page encore en cours de lecture.
+            let created = (try? url.resourceValues(forKeys: [.creationDateKey]))?.creationDate ?? .distantPast
+            if Date().timeIntervalSince(created) > 3600 { try? FileManager.default.removeItem(at: url) }
         }
     }
 
-    private func source(_ item: GrabModel.Source) -> some View {
-        HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(item.name).font(.headline).lineLimit(1)
-                Text("\(item.count) apps").font(.caption).foregroundStyle(.secondary)
-            }
-            Spacer(minLength: 8)
-            if SourceStore.userSources.contains(item.link) {
-                Text("Source ajoutée").font(.caption.bold()).foregroundStyle(.secondary)
-            } else {
-                Button("Ajouter la source") {
-                    model.addUserSource(item.link)
-                    model.append("Source ajoutée : \(item.name) (\(item.count) app(s)).")
-                }
-                .buttonStyle(.bordered).buttonBorderShape(.capsule)
-            }
-        }
+    /// Range l'icône lue dans une IPA avec les pages.
+    static func keep(icon: URL) -> URL? {
+        let target = directory.appendingPathComponent("\(UUID().uuidString).png")
+        do { try FileManager.default.copyItem(at: icon, to: target); return target } catch { return nil }
     }
 }
 
+extension StoreApp {
+    private func with(_ app: SourceClient.CatalogApp, files: [String]?) -> StoreApp {
+        StoreApp(app: app, link: link, sourceName: sourceName, featured: featured, repository: repository, isFile: isFile, files: files)
+    }
+
+    func replacing(icon: URL?) -> StoreApp {
+        with(SourceClient.CatalogApp(bundleID: app.bundleID, name: app.name, developer: app.developer, subtitle: app.subtitle, iconURL: icon,
+                                     versions: app.versions, about: app.about, category: app.category, screenshots: app.screenshots,
+                                     minimumOS: app.minimumOS, tint: app.tint), files: files)
+    }
+
+    /// Un lien direct ou un dépôt n'annonce presque rien : on prend le contenu de l'IPA.
+    func completed(with details: RemoteDetails) -> StoreApp {
+        guard isFile || repository != nil, var version = app.versions.first else { return with(app, files: details.files) }
+        if version.version.isEmpty { version.version = details.version }
+        if version.size == 0 { version.size = details.size }
+        let icon = details.icon.flatMap(PageStore.keep) ?? app.iconURL
+        return with(SourceClient.CatalogApp(bundleID: details.bundleID, name: details.name.isEmpty ? app.name : details.name, developer: app.developer,
+                                            subtitle: app.subtitle, iconURL: icon, versions: [version], about: app.about), files: details.files)
+    }
+}
+
+// MARK: - Écran
+
 /// Icône, nom, version, description et tweaks. Ce que la page ne dit pas est lu dans l'IPA.
-private struct GrabRow: View {
+struct GrabRow: View {
     let item: StoreApp
     let inspects: Bool
     @State private var details: RemoteDetails?
     @State private var reading = false
 
-    /// Un lien direct ou un dépôt n'annonce presque rien : on prend le contenu de l'IPA.
-    private var complete: StoreApp {
-        guard let details, item.isFile || item.repository != nil else { return item }
-        var version = item.app.versions[0]
-        if version.version.isEmpty { version.version = details.version }
-        if version.size == 0 { version.size = details.size }
-        let app = SourceClient.CatalogApp(bundleID: details.bundleID, name: details.name.isEmpty ? item.app.name : details.name,
-                                          developer: item.app.developer, subtitle: item.app.subtitle, iconURL: details.icon ?? item.app.iconURL,
-                                          versions: [version], about: item.app.about)
-        return StoreApp(app: app, link: item.link, sourceName: item.sourceName, featured: false, repository: item.repository, isFile: item.isFile)
-    }
-
     var body: some View {
-        let shown = complete
-        let injected = InjectedTweaks(files: details?.files ?? [])
-        let about = shown.app.subtitle.isEmpty ? shown.app.about : shown.app.subtitle
+        let injected = InjectedTweaks(files: item.files ?? details?.files ?? [])
+        let about = item.app.subtitle.isEmpty ? item.app.about : item.app.subtitle
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 12) {
-                RemoteIcon(url: shown.app.iconURL ?? details?.icon, size: 52)
+                RemoteIcon(url: item.app.iconURL ?? details?.icon, size: 52)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(shown.app.name).font(.headline).lineLimit(1)
-                    Text(shown.caption).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                    Text(item.app.name).font(.headline).lineLimit(1)
+                    Text(item.caption).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
                 }
                 Spacer(minLength: 4)
-                GetButton(item: shown).buttonStyle(.borderless)
+                GetButton(item: item).buttonStyle(.borderless)
             }
             if !about.isEmpty { Text(about).font(.subheadline).foregroundStyle(.secondary).lineLimit(3) }
             if !injected.isEmpty {
@@ -399,9 +377,9 @@ private struct GrabRow: View {
             }
         }
         .padding(.vertical, 4)
-        .background { NavigationLink(value: StoreRoute.app(shown)) { EmptyView() }.opacity(0) }
+        .background { NavigationLink(value: StoreRoute.app(item)) { EmptyView() }.opacity(0) }
         .task(id: inspects) {
-            guard inspects, details == nil, let url = item.app.versions.first?.url else { return }
+            guard inspects, item.files == nil, details == nil, let url = item.app.versions.first?.url else { return }
             reading = true
             details = await RemoteIPA.shared.details(url)
             reading = false

@@ -175,7 +175,7 @@ enum SourceClient {
 
     // MARK: Sources AltStore / SideStore
 
-    struct CatalogApp: Identifiable, Hashable {
+    struct CatalogApp: Identifiable, Hashable, Codable {
         var id: String { bundleID }
         let bundleID: String
         let name: String

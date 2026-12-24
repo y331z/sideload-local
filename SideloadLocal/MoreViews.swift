@@ -313,7 +313,7 @@ struct AppDetailView: View {
                 if case let .success(url) = result { model.attachIPA(url, to: app) }
             }
             .task(id: app.source) { await loadVersions(app) }
-            .refreshable { await loadVersions(app) }
+            .refreshable { await uninterrupted { await loadVersions(app) } }
             .confirmationDialog("Installer \(confirm?.version ?? "") ?", isPresented: Binding(get: { confirm != nil }, set: { if !$0 { confirm = nil } }),
                                 titleVisibility: .visible, presenting: confirm) { v in
                 Button(model.order(of: v, for: app, in: versions) == .older ? "Rétrograder vers \(v.version)" : "Installer \(v.version)",
@@ -553,30 +553,45 @@ struct SourcesView: View {
             .navigationTitle("Sources")
             .modifier(AddSourceSheet(isPresented: $adding))
             .toolbar { Button { adding = true } label: { Image(systemName: "plus") }.accessibilityLabel("Ajouter une source") }
-            .refreshable { await model.checkAppUpdates(manual: true) }
+            .refreshable { await uninterrupted { await model.checkAppUpdates(manual: true) } }
     }
 }
 
-/// Apps d'une source AltStore.
+/// Apps d'une source ou d'une page, avec leur description et leurs tweaks.
 struct CatalogView: View {
-    @EnvironmentObject private var model: AppModel
+    @ObservedObject private var store = StoreModel.shared
+    @ObservedObject private var network = NetworkMonitor.shared
+    @State private var query = ""
     let link: String
-    @State private var catalog: SourceClient.Catalog?
-    @State private var error: String?
 
     var body: some View {
+        let text = query.trimmingCharacters(in: .whitespaces)
+        let all = store.apps.filter { $0.link == link }
+        let shown = text.isEmpty ? all : all.filter { $0.matches(text) }
+        let tweaks = text.isEmpty ? store.tweaks(link) : []
         List {
-            if let error { Text(error).foregroundStyle(.red) }
-            if catalog == nil && error == nil { HStack { ProgressView(); Text("Lecture de la source…").foregroundStyle(.secondary) } }
-            ForEach((catalog?.apps ?? []).filter { !$0.versions.isEmpty }) { app in
-                StoreRow(item: StoreApp(app: app, link: link, sourceName: catalog?.name ?? "", featured: false))
+            if all.isEmpty, tweaks.isEmpty {
+                if store.loading {
+                    HStack { ProgressView(); Text("Lecture de la source…").foregroundStyle(.secondary) }
+                } else if text.isEmpty {
+                    Text("Cette source ne répond pas, ou n'a aucune app.").foregroundStyle(.secondary)
+                }
+            }
+            // Lire chaque IPA d'une grande liste coûte des données : en Wi‑Fi seulement.
+            ForEach(shown) { GrabRow(item: $0, inspects: network.wifi) }
+            if !tweaks.isEmpty {
+                Section {
+                    ForEach(tweaks, id: \.self) { file in
+                        Link(destination: file) { Label(file.lastPathComponent, systemImage: "puzzlepiece.extension") }
+                    }
+                } header: { Text("Fichiers de tweaks") } footer: { Text("Un .deb ou un .dylib s'ajoute à une app depuis son écran, avec « Modifier l'app ».") }
             }
         }
-        .navigationTitle(catalog?.name ?? "Source")
-        .task {
-            guard let url = URL(string: link) else { error = "Lien invalide."; return }
-            do { catalog = try await SourceClient.catalog(url) } catch { self.error = error.localizedDescription }
-        }
+        .searchable(text: $query, prompt: "Filtrer")
+        .navigationTitle(SourceStore.name(link))
+        .navigationBarTitleDisplayMode(.inline)
+        .task { await store.load() }
+        .refreshable { await store.load(force: true) }
     }
 }
 
@@ -798,14 +813,6 @@ struct LinkFlowView: View {
     let flow: LinkFlow
 
     var body: some View {
-        if case .page(let url) = flow {
-            GrabView(url: url).presentationDetents([.large])
-        } else {
-            preview
-        }
-    }
-
-    private var preview: some View {
         VStack(spacing: 16) {
             switch flow {
             case .loading(let title):
@@ -833,7 +840,6 @@ struct LinkFlowView: View {
                 }
                 Spacer()
                 buttons(add: "Ajouter aux apps")
-            case .page: EmptyView()
             }
         }
         .padding(24)
