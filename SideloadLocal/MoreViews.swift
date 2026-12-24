@@ -273,8 +273,8 @@ struct AppDetailView: View {
                     if app.onDevice == true, let signer = app.deviceSigner, app.installedAt == nil {
                         LabeledContent("Signée par", value: signer)
                     }
-                    if !(app.fingerprint ?? []).isEmpty {
-                        LabeledContent("Mod", value: (app.fingerprint ?? []).joined(separator: ", "))
+                    if !InjectedTweaks(files: app.fingerprint ?? []).isEmpty {
+                        LabeledContent("Tweaks injectés", value: InjectedTweaks(files: app.fingerprint ?? []).summary)
                     }
                 }
                 if let update = app.available {
@@ -798,6 +798,14 @@ struct LinkFlowView: View {
     let flow: LinkFlow
 
     var body: some View {
+        if case .page(let url) = flow {
+            GrabView(url: url).presentationDetents([.large])
+        } else {
+            preview
+        }
+    }
+
+    private var preview: some View {
         VStack(spacing: 16) {
             switch flow {
             case .loading(let title):
@@ -820,23 +828,12 @@ struct LinkFlowView: View {
                 VStack(spacing: 4) {
                     if !p.version.isEmpty { Text("Version \(p.version)").foregroundStyle(.secondary) }
                     if !p.developer.isEmpty { Text("Développeur : \(p.developer)").foregroundStyle(.secondary) }
+                    if !p.injected.isEmpty { Label("Tweaks : \(p.injected.summary)", systemImage: "puzzlepiece.extension.fill").font(.subheadline).foregroundStyle(.purple) }
                     if !p.bundleID.isEmpty { Text(p.bundleID).font(.caption.monospaced()).foregroundStyle(.tertiary) }
                 }
                 Spacer()
                 buttons(add: "Ajouter aux apps")
-            case .source(let p):
-                AsyncImage(url: p.icon) { $0.resizable() } placeholder: {
-                    Image(systemName: "shippingbox.fill").resizable().scaledToFit().padding(20).foregroundStyle(Color.accentColor)
-                }
-                .frame(width: 96, height: 96).clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-                .padding(.top, 8)
-                Text(p.name).font(.title2.bold()).multilineTextAlignment(.center)
-                VStack(spacing: 4) {
-                    Text("Source · \(p.appCount) app(s)").foregroundStyle(.secondary)
-                    if !p.developer.isEmpty { Text("Développeur : \(p.developer)").foregroundStyle(.secondary) }
-                }
-                Spacer()
-                buttons(add: "Ajouter la source")
+            case .page: EmptyView()
             }
         }
         .padding(24)

@@ -248,7 +248,7 @@ struct AppsView: View {
                 }
             }
             .alert("Ajouter depuis un lien", isPresented: $askingLink) {
-                TextField("github.com/… ou lien .ipa / source", text: $link)
+                TextField("Adresse d'un site, d'un dépôt ou d'une .ipa", text: $link)
                     .textInputAutocapitalization(.never).autocorrectionDisabled()
                 Button("Ajouter") {
                     let text = link
@@ -257,7 +257,7 @@ struct AppsView: View {
                 }
                 Button("Annuler", role: .cancel) { link = "" }
             } message: {
-                Text("Lien d'un dépôt GitHub, lien direct vers une .ipa, ou source AltStore.")
+                Text("Page web, dépôt GitHub, source AltStore ou lien direct vers une .ipa.")
             }
             .fileImporter(isPresented: $showingImporter, allowedContentTypes: importingFolder ? [.folder] : [.ipa, .zip, .data]) { result in
                 guard case let .success(url) = result else { return }

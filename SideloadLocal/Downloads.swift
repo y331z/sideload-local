@@ -9,7 +9,8 @@ struct DownloadItem: Codable, Identifiable, Hashable {
     var bundleID: String
     var iconURL: URL?
     var version: AvailableVersion
-    var source: UpdateSource
+    /// Nil pour un lien direct vers une .ipa : pas de mises à jour.
+    var source: UpdateSource?
     var state: State = .waiting
     var received: Int64 = 0
     var total: Int64 = 0
@@ -79,10 +80,10 @@ final class DownloadManager: NSObject, ObservableObject {
 
     // MARK: Actions
 
-    func add(_ app: SourceClient.CatalogApp, version: AvailableVersion, sourceURL: String) {
+    func add(_ app: SourceClient.CatalogApp, version: AvailableVersion, source: UpdateSource?) {
         guard item(for: app.bundleID) == nil else { return }
         items.append(DownloadItem(name: app.name, bundleID: app.bundleID, iconURL: app.iconURL, version: version,
-                                  source: UpdateSource(kind: .altstore, location: sourceURL), total: version.size))
+                                  source: source, total: version.size))
         AppModel.shared.append("Téléchargement ajouté : \(app.name) \(version.version)")
         startNext()
     }
@@ -240,12 +241,13 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
 extension AppModel {
     func adoptDownload(_ file: URL, item: DownloadItem) throws {
         guard let details = readIPADetails(file, iconURL: nil) else { throw EngineError(message: String(localized: "Le fichier téléchargé n'est pas une IPA lisible.")) }
-        guard details.bundleID == item.bundleID else {
+        // Une source annonce l'identifiant de ses apps ; un lien direct ou GitHub, non.
+        guard item.source?.kind != .altstore || details.bundleID == item.bundleID else {
             throw EngineError(message: String(localized: "Ce n'est pas l'app annoncée par la source (\(details.bundleID)) : rien n'est ajouté."))
         }
         var app = try LibraryStore.adopt(file, name: item.name)
         app.source = item.source
-        app.sourceVersion = item.version.version
+        app.sourceVersion = item.version.version.isEmpty ? nil : item.version.version
         if let i = apps.firstIndex(where: { !$0.hasIPA && $0.sourceBundleID == app.sourceBundleID && $0.custom?.isCopy != true }) {
             attach(app, to: i)
             apps[i].source = app.source

@@ -160,6 +160,8 @@ Structure :
 
 - **Nouvelle interface du Sideload** : un Store avec les catégories en onglets, les apps à la une et les nouveautés ; tes sources sont juste à côté du titre.
 - En bas : **Découvrir**, **Bibliothèque** (tes apps) et la **recherche**. Le compte et les réglages sont en haut de la bibliothèque.
+- **Colle l'adresse d'un site** (+ › Ajouter depuis un lien) : Solo y cherche les `.ipa`, les sources AltStore, les dépôts GitHub et les boutons « Ajouter à AltStore / Feather… », puis affiche chaque app avec son icône, son nom, sa version et sa description.
+- **Tweaks injectés** : lus directement dans l'IPA, sans la télécharger (environ 300 Ko), si le serveur le permet.
 - Les icônes du Store ne clignotent plus en changeant de catégorie.
 
 ### 3.1.3

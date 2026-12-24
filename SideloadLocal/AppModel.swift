@@ -42,22 +42,15 @@ struct LinkPreview {
     let bundleID: String
     let source: UpdateSource?
     let sourceVersion: String?
-}
-
-/// Source AltStore montrée avant de l'ajouter.
-struct SourcePreview {
-    let link: String
-    let name: String
-    let developer: String
-    let appCount: Int
-    let icon: URL?
+    let injected: InjectedTweaks
 }
 
 /// Étapes de « Ajouter depuis un lien » : chargement, puis aperçu à confirmer.
 enum LinkFlow: Identifiable {
     case loading(String)
     case app(LinkPreview)
-    case source(SourcePreview)
+    /// Page web ou source : liste de tout ce qu'on y trouve.
+    case page(URL)
     /// Toujours le même : la fenêtre reste ouverte et passe du chargement à l'aperçu.
     var id: String { "lien" }
 }

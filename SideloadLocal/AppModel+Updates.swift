@@ -207,8 +207,14 @@ extension AppModel {
     /// « Ajouter depuis un lien » : barre de progression (au moins 1,2 s, le temps que le
     /// clavier se range), puis aperçu de l'app ou de la source. Rien n'est installé.
     func startLink(_ text: String) {
-        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let t = LinkGrabber.completed(text)
         guard !t.isEmpty else { return }
+        // Page web ou source : la liste s'ouvre tout de suite et se remplit au fur et à mesure.
+        if let url = URL(string: t), url.pathExtension.lowercased() != "ipa", let source = UpdateSource.parse(t), source.kind == .altstore {
+            guard linkTask == nil else { linkMessage = String(localized: "Une autre opération est en cours."); return }
+            linkFlow = .page(url)
+            return
+        }
         runLinkFlow(title: String(localized: "Lecture du lien…")) { model in
             try await model.prepareLink(t)
         }
@@ -268,10 +274,7 @@ extension AppModel {
         guard let source = UpdateSource.parse(t) else { throw EngineError(message: String(localized: "Lien non reconnu.")) }
         switch source.kind {
         case .altstore:
-            let catalog = try await SourceClient.catalog(url)
-            let developer = catalog.apps.map(\.developer).first { !$0.isEmpty } ?? (url.host ?? "")
-            return .source(SourcePreview(link: t, name: catalog.name, developer: developer, appCount: catalog.apps.count,
-                                         icon: catalog.apps.first?.iconURL))
+            return .page(url)
         case .github:
             let repo = source.location.components(separatedBy: "/")
             let result = try await SourceClient.githubVersions(repo: source.location, appName: repo.last ?? "")
@@ -303,7 +306,8 @@ extension AppModel {
         return .app(LinkPreview(file: file, icon: FileManager.default.fileExists(atPath: icon.path) ? icon : nil, remoteIcon: remoteIcon,
                                 name: name, version: version.version.isEmpty ? details.version : version.version,
                                 developer: developer, bundleID: details.bundleID, source: source,
-                                sourceVersion: version.version.isEmpty ? nil : version.version))
+                                sourceVersion: version.version.isEmpty ? nil : version.version,
+                                injected: InjectedTweaks(files: details.fingerprint)))
     }
 
     /// « Annuler » pendant le chargement ou dans l'aperçu.
@@ -324,10 +328,7 @@ extension AppModel {
         guard let flow = linkFlow else { return }
         linkFlow = nil
         switch flow {
-        case .loading: return
-        case .source(let p):
-            addUserSource(p.link)
-            append("Source ajoutée : \(p.name) (\(p.appCount) app(s)).")
+        case .loading, .page: return
         case .app(let p):
             if let icon = p.icon { try? FileManager.default.removeItem(at: icon) }
             do {

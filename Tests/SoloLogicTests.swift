@@ -201,3 +201,88 @@ final class DirectLinksTests: XCTestCase {
         XCTAssertEqual((plist["PayloadContent"] as? [[String: Any]])?.first?["PayloadContent"] as? Data, certificate)
     }
 }
+
+final class LinkGrabberTests: XCTestCase {
+    private let base = URL(string: "https://exemple.com/apps/index.html")!
+
+    func testPage() {
+        let page = """
+        <meta content="Mon dépôt"><link href="/style.css"><a href="Delta.ipa">Delta</a><a href='../files/App%20Un.ipa?x=1&amp;y=2'>Un</a>
+        <a href="https://github.com/moi/app/releases/latest">GitHub</a><a href="https://github.com/features/actions">non</a>
+        <a href="altstore://source?url=https%3A%2F%2Fexemple.com%2Fsource">AltStore</a>
+        <a href="feather://source/https://exemple.com/repo.json">Feather</a>
+        <a href="itms-services://?action=download-manifest&amp;url=https://exemple.com/m.plist">Installer</a>
+        <script>var x = {"down":"https:\\/\\/cdn.exemple.com\\/b.ipa","m":"/manifest.json","t":"tweak.deb"}</script>
+        <a href="/telecharger#haut">Page</a><a href="https://autre.com/page">Ailleurs</a><a href="mailto:a@b.fr">Mail</a>
+        """
+        let found = LinkGrabber.read(page, base: base)
+        XCTAssertEqual(found.apps.map(\.absoluteString), ["https://exemple.com/apps/Delta.ipa", "https://exemple.com/files/App%20Un.ipa?x=1&y=2", "https://cdn.exemple.com/b.ipa"])
+        XCTAssertEqual(found.sources.map(\.absoluteString), ["https://exemple.com/source", "https://exemple.com/repo.json"])
+        XCTAssertEqual(found.repositories, ["moi/app"])
+        XCTAssertEqual(found.manifests.map(\.absoluteString), ["https://exemple.com/m.plist"])
+        XCTAssertEqual(found.tweaks.map(\.absoluteString), ["https://exemple.com/apps/tweak.deb"])
+        XCTAssertEqual(found.pages.map(\.absoluteString), ["https://exemple.com/telecharger"])
+    }
+
+    func testOtherLinks() {
+        func apps(_ link: String) -> [String] { LinkGrabber.classify(link, base: base).apps.map(\.absoluteString) }
+        XCTAssertEqual(apps("apple-magnifier://install?url=https://a.fr/x.ipa"), ["https://a.fr/x.ipa"])
+        XCTAssertEqual(apps("https://sourceforge.net/p/App.ipa/download"), ["https://sourceforge.net/p/App.ipa/download"])
+        XCTAssertEqual(apps("https://t.co/r?url=https%3A%2F%2Fa.fr%2Fx.ipa&s=1"), ["https://a.fr/x.ipa"])
+        XCTAssertTrue(LinkGrabber.classify("javascript:void(0)", base: base).isEmpty)
+        XCTAssertEqual(LinkGrabber.completed(" exemple.dev "), "https://exemple.dev")
+        XCTAssertEqual(LinkGrabber.completed("moi/depot"), "moi/depot")
+        XCTAssertEqual(LinkGrabber.completed("http://a.fr"), "http://a.fr")
+    }
+
+    func testManifestAndTweaks() {
+        let plist: [String: Any] = ["items": [["assets": [["kind": "display-image", "url": "https://a.fr/i.png"], ["kind": "software-package", "url": "https://a.fr/x.ipa"]]]]]
+        let data = try? PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0)
+        XCTAssertEqual(data.flatMap(LinkGrabber.package(inManifest:))?.absoluteString, "https://a.fr/x.ipa")
+        let tweaks = InjectedTweaks(files: ["CydiaSubstrate", "MonTweak.dylib", "libellekit.dylib", "ellekit.deb"])
+        XCTAssertTrue(InjectedTweaks(files: ["ellekit.deb"]).isEmpty)
+        XCTAssertEqual(tweaks.tweaks, ["MonTweak"])
+        XCTAssertEqual(tweaks.engines, ["CydiaSubstrate", "libellekit"])
+    }
+}
+
+final class RemoteZipTests: XCTestCase {
+    private let archive = Data(base64Encoded: "UEsDBBQAAAAIAKdpmF0m8NsAFgAAAIgTAAAPAAAAUGF5bG9hZC9ULmFwcC9U7cExAQAAAMKg2otvCj+gAAAAAIC3AVBLAwQUAAAACACnaZhdVXkzSQoAAAAIAAAAGAAAAFBheWxvYWQvVC5hcHAvSW5mby5wbGlzdLMpyMksLtG3AwBQSwMEFAAAAAgAp2mYXXtUVCUOAAAADAAAACEAAABQYXlsb2FkL1QuYXBwL0FwcEljb242MHg2MEAyeC5wbmdLL0rMS0nVzUzOz0sFAFBLAwQUAAAACACnaZhdHrriPggAAAAGAAAAGwAAAFBheWxvYWQvVC5hcHAvQXBwSWNvbjI5LnBuZytILcksSQUAUEsDBBQAAAAIAKdpmF0PBGf1BQAAAAMAAAAoAAAAUGF5bG9hZC9ULmFwcC9QbHVnSW5zL0UuYXBwZXgvSW5mby5wbGlzdMvLzwMAUEsDBBQAAAAIAKdpmF3MOw+pBQAAAAMAAAAkAAAAUGF5bG9hZC9ULmFwcC9GcmFtZXdvcmtzL1R3ZWFrLmR5bGliy8lMAgBQSwECFAMUAAAACACnaZhdJvDbABYAAACIEwAADwAAAAAAAAAAAAAAgAEAAAAAUGF5bG9hZC9ULmFwcC9UUEsBAhQDFAAAAAgAp2mYXVV5M0kKAAAACAAAABgAAAAAAAAAAAAAAIABQwAAAFBheWxvYWQvVC5hcHAvSW5mby5wbGlzdFBLAQIUAxQAAAAIAKdpmF17VFQlDgAAAAwAAAAhAAAAAAAAAAAAAACAAYMAAABQYXlsb2FkL1QuYXBwL0FwcEljb242MHg2MEAyeC5wbmdQSwECFAMUAAAACACnaZhdHrriPggAAAAGAAAAGwAAAAAAAAAAAAAAgAHQAAAAUGF5bG9hZC9ULmFwcC9BcHBJY29uMjkucG5nUEsBAhQDFAAAAAgAp2mYXQ8EZ/UFAAAAAwAAACgAAAAAAAAAAAAAAIABEQEAAFBheWxvYWQvVC5hcHAvUGx1Z0lucy9FLmFwcGV4L0luZm8ucGxpc3RQSwECFAMUAAAACACnaZhdzDsPqQUAAAADAAAAJAAAAAAAAAAAAAAAgAFcAQAAUGF5bG9hZC9ULmFwcC9GcmFtZXdvcmtzL1R3ZWFrLmR5bGliUEsFBgAAAAAGAAYAwwEAAKMBAAAAAA==")!
+
+    func testPieces() async throws {
+        let archive = self.archive
+        // La table entière dans la fin du fichier, puis seulement une partie : même résultat.
+        for tail in [archive.count, 60] {
+            var asked = 0
+            let pieces = try await RemoteZip.pieces(tail: archive.suffix(tail), total: archive.count) { range in
+                asked += range.count
+                return archive.subdata(in: range)
+            }
+            for piece in pieces { XCTAssertEqual(piece.data, archive.subdata(in: piece.offset..<(piece.offset + piece.data.count))) }
+            let table = try XCTUnwrap(RemoteZip.table(tail: archive, total: archive.count))
+            let entries = RemoteZip.entries(table: archive.subdata(in: table))
+            XCTAssertEqual(entries.count, 6)
+            XCTAssertEqual(RemoteZip.useful(entries).map(\.name), ["Payload/T.app/Info.plist", "Payload/T.app/AppIcon60x60@2x.png", "Payload/T.app/AppIcon29.png"])
+            XCTAssertTrue(pieces.contains { $0.offset == entries[1].offset })
+        }
+    }
+
+    func testNotAnArchive() async {
+        do {
+            _ = try await RemoteZip.pieces(tail: Data("<html>pas une archive, une page d'erreur</html>".utf8), total: 47) { _ in Data() }
+            XCTFail("aurait dû échouer")
+        } catch {}
+    }
+
+    /// Essai sur une vraie IPA : SOLO_IPA=fichier SOLO_OUT=sortie swift test
+    func testRealFile() async throws {
+        let environment = ProcessInfo.processInfo.environment
+        guard let source = environment["SOLO_IPA"], let out = environment["SOLO_OUT"] else { throw XCTSkip("pas d'IPA donnée") }
+        let data = try Data(contentsOf: URL(fileURLWithPath: source))
+        let pieces = try await RemoteZip.pieces(tail: data.suffix(RemoteZip.tailSize), total: data.count) { data.subdata(in: $0) }
+        var result = Data(count: data.count)
+        for piece in pieces { result.replaceSubrange(piece.offset..<(piece.offset + piece.data.count), with: piece.data) }
+        try result.write(to: URL(fileURLWithPath: out))
+        print("lu : \(pieces.reduce(0) { $0 + $1.data.count }) sur \(data.count)")
+    }
+}

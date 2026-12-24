@@ -862,6 +862,15 @@ mod tests {
     use super::*;
     use std::io::Write;
 
+    /// IPA « à trous » (voir RemoteZip.swift) : seules la fiche, l'icône et la table sont là.
+    /// SOLO_SPARSE=fichier cargo test ipa_a_trous -- --nocapture
+    #[test]
+    fn ipa_a_trous() {
+        let Ok(path) = std::env::var("SOLO_SPARSE") else { return };
+        let info = ipa_info(std::path::Path::new(&path)).expect("IPA illisible");
+        println!("{} | {} | {} | icône {:?} | {:?}", info.name, info.bundle_id, info.version, info.icon.map(|i| i.len()), info.fingerprint);
+    }
+
     #[test]
     fn retire_app_watch() {
         let dir = std::env::temp_dir().join(format!("sl-watch-{}", std::process::id()));

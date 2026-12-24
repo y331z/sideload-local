@@ -28,11 +28,20 @@ struct RemoteIcon: View {
 
 /// Une app du Store, avec la source d'où elle vient.
 struct StoreApp: Identifiable, Hashable {
-    var id: String { "\(link)#\(app.bundleID)" }
+    var id: String { "\(link)#\(app.bundleID)#\(app.versions.first?.url.absoluteString ?? "")" }
     let app: SourceClient.CatalogApp
     let link: String
     let sourceName: String
     let featured: Bool
+    /// Trouvée par un lien : dépôt GitHub, ou fichier .ipa direct (`isFile`).
+    var repository: String?
+    var isFile = false
+
+    /// Où chercher ses prochaines versions.
+    var updateSource: UpdateSource? {
+        if isFile { return nil }
+        return repository.map { UpdateSource(kind: .github, location: $0) } ?? UpdateSource(kind: .altstore, location: link)
+    }
 
     var date: Date? { app.versions.first?.date }
     /// « Auteur 1.2.0 »
@@ -84,7 +93,7 @@ final class StoreModel: ObservableObject {
             guard let catalog else { bad.append(SourceStore.name(link)); continue }
             names[link] = catalog.name
             var seen = Set<String>()
-            for app in catalog.apps where !app.versions.isEmpty && seen.insert(app.bundleID).inserted {
+            for app in catalog.apps where !app.versions.isEmpty && seen.insert(app.bundleID + "#" + app.name + "#" + (app.versions.first?.version ?? "")).inserted {
                 list.append(StoreApp(app: app, link: link, sourceName: catalog.name, featured: catalog.featured.contains(app.bundleID)))
             }
         }
@@ -215,8 +224,7 @@ struct GetButton: View {
         } else if let mine = model.apps.first(where: { $0.sourceBundleID == item.app.bundleID && $0.hasIPA && $0.custom?.isCopy != true }) {
             if let latest = item.app.versions.first, mine.displayVersion.map({ VersionCompare.compare(latest.version, to: $0) == .newer }) ?? false {
                 Button("Mettre à jour") {
-                    let source = UpdateSource(kind: .altstore, location: item.link)
-                    if mine.source != source { model.setSource(source, for: mine) }
+                    if let source = item.updateSource, mine.source != source { model.setSource(source, for: mine) }
                     Task { await model.installVersion(latest, for: mine, explicit: false) }
                 }
                 .buttonStyle(.borderedProminent).controlSize(.small).disabled(model.isBusy)
@@ -224,7 +232,7 @@ struct GetButton: View {
                 Text("Ajoutée").font(.caption.bold()).foregroundStyle(.secondary)
             }
         } else {
-            Button("Obtenir") { if let v = item.app.versions.first { downloads.add(item.app, version: v, sourceURL: item.link) } }
+            Button("Obtenir") { if let v = item.app.versions.first { downloads.add(item.app, version: v, source: item.updateSource) } }
                 .buttonStyle(.bordered).buttonBorderShape(.capsule).tint(.primary).fontWeight(.semibold)
         }
     }
@@ -236,6 +244,7 @@ struct StoreAppView: View {
     let item: StoreApp
     @State private var fullText = false
     @State private var shot: Int?
+    @State private var injected: InjectedTweaks?
 
     private var app: SourceClient.CatalogApp { item.app }
 
@@ -293,6 +302,10 @@ struct StoreAppView: View {
                     if let minimum = app.minimumOS, !minimum.isEmpty { fact("iOS minimum", compatibility(minimum)) }
                     fact("Jailbreak", jailbreak)
                     fact("Source", item.sourceName)
+                    if let injected {
+                        fact("Tweaks injectés", injected.tweaks.isEmpty ? String(localized: "Aucun détecté") : injected.tweaks.joined(separator: ", "))
+                        if !injected.engines.isEmpty { fact("Moteur de tweaks", injected.engines.joined(separator: ", ")) }
+                    }
                     if !app.category.isEmpty { fact("Catégorie", StoreCategory.info(app.category).name) }
                     if let size = app.versions.first?.size, size > 0 { fact("Taille", ByteCountFormatter.string(fromByteCount: size, countStyle: .file)) }
                     fact("Identifiant", app.bundleID)
@@ -302,6 +315,11 @@ struct StoreAppView: View {
             .padding(.vertical)
         }
         .navigationBarTitleDisplayMode(.inline)
+        // Lus dans l'IPA à distance (quelques centaines de Ko), sans la télécharger.
+        .task(id: item.id) {
+            guard let url = app.versions.first?.url, let details = await RemoteIPA.shared.details(url) else { return }
+            injected = InjectedTweaks(files: details.files)
+        }
         .sheet(isPresented: Binding(get: { shot != nil }, set: { if !$0 { shot = nil } })) {
             TabView(selection: Binding(get: { shot ?? 0 }, set: { shot = $0 })) {
                 ForEach(Array(app.screenshots.enumerated()), id: \.offset) { index, url in
@@ -393,7 +411,7 @@ struct AddSourceView: View {
                     }
                     Button("Ajouter") { open(trimmed) }.disabled(trimmed.isEmpty || model.isBusy)
                 } footer: { InfoNote {
-                    Text("Une source AltStore / SideStore (lien .json) donne une liste d'apps à installer. Un lien GitHub (github.com/…/…) ajoute la dernière .ipa du dépôt à Mes apps et le garde comme source. Un dépôt qui ne publie que des .deb ne peut pas servir : un .deb est un tweak pour iPhone jailbreaké, pas une app.")
+                    Text("Une source AltStore / SideStore (lien .json) donne une liste d'apps à installer. Un lien GitHub (github.com/…/…) ajoute la dernière .ipa du dépôt à Mes apps et le garde comme source. L'adresse d'une page web marche aussi : Solo y cherche toutes les apps et les sources. Un dépôt qui ne publie que des .deb ne peut pas servir : un .deb est un tweak pour iPhone jailbreaké, pas une app.")
                 } }
                 Section("Sources proposées") {
                     ForEach(SourceStore.builtin) { source in

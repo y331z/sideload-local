@@ -215,7 +215,7 @@ enum SourceClient {
         guard let root = try await json(url) as? [String: Any] else { throw EngineError(message: "Ce lien n'est pas une source AltStore (JSON).") }
         let name = root["name"] as? String ?? url.host ?? "Source"
         let apps: [CatalogApp] = (root["apps"] as? [[String: Any]] ?? []).compactMap { app in
-            guard let bundleID = app["bundleIdentifier"] as? String else { return nil }
+            guard let bundleID = (app["bundleIdentifier"] ?? app["bundleID"]) as? String else { return nil }
             var versions: [AvailableVersion] = []
             for v in app["versions"] as? [[String: Any]] ?? [] {
                 guard let link = v["downloadURL"] as? String, let file = URL(string: link) else { continue }
