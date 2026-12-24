@@ -5,6 +5,7 @@ struct SetupView: View {
     private enum Way: String { case account, certificate }
 
     @EnvironmentObject private var model: AppModel
+    @Environment(\.dismiss) private var dismiss
     @AppStorage("setupWay") private var saved = ""
     @State private var addingCertificate = false
     @State private var importingPairing = false
@@ -34,7 +35,11 @@ struct SetupView: View {
             if isDone {
                 Section {
                     Label("Tout est prêt.", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
-                    Button("Ajouter une app") { SoloModel.shared.open(.tool(.sideload)) }
+                    Button("Ajouter une app") {
+                        model.tab = 3
+                        SoloModel.shared.open(.home)
+                        dismiss()
+                    }
                 } footer: {
                     Text("Choisis une app dans le Store, ou ajoute un fichier .ipa ou un lien avec +.")
                 }

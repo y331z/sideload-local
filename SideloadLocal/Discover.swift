@@ -4,7 +4,7 @@ import ImageIO
 /// Page ouverte depuis la bibliothèque. Une page poussée, pas une feuille : la demande de code
 /// d'Apple s'ouvre elle-même dans une feuille et ne pourrait pas passer par-dessus.
 enum SidePanel: String, Hashable, Identifiable {
-    case account, settings
+    case account
     var id: String { rawValue }
 }
 
@@ -252,7 +252,10 @@ struct StoreView: View {
     @EnvironmentObject private var model: AppModel
     @ObservedObject private var store = StoreModel.shared
     @ObservedObject private var downloads = DownloadManager.shared
-    @State private var page = Page.discover
+    @State private var page = UserDefaults.standard.string(forKey: StoreView.startKey) == "sources" ? Page.sources : .discover
+    /// Page affichée à l'ouverture : « store » ou « sources ».
+    static let startKey = "storeStart"
+    @State private var settingUp = false
     @State private var adding = false
     @State private var link = ""
     @State private var path: [StoreRoute] = []
@@ -292,6 +295,7 @@ struct StoreView: View {
             }
             .navigationDestination(for: StoreRoute.self) { StoreRouteView(route: $0) }
             .modifier(AddSourceSheet(isPresented: $adding))
+            .navigationDestination(isPresented: $settingUp) { SetupView() }
             .task(id: SourceStore.userSources) { await store.load() }
             // Retour de « Mes sources » : une source a pu être ajoutée.
             .onAppear { Task { await store.load() } }
@@ -310,7 +314,6 @@ struct StoreView: View {
             title("Sources", .sources)
             Spacer(minLength: 0)
             RoundButton(systemImage: downloads.active.isEmpty ? "arrow.down" : "arrow.down.circle.fill", label: "Téléchargements") { path.append(.downloads) }
-            RoundButton(systemImage: "square.grid.2x2.fill", label: "Accueil de Solo") { SoloModel.shared.close() }
         }
     }
 
@@ -344,6 +347,14 @@ struct StoreView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .modifier(StoreCard())
         }
+        CopiedLinkBanner()
+        if let update = model.latestKnownUpdate {
+            NoticeRow(text: "Solo \(update.version) est disponible", symbol: "arrow.down.circle.fill", tint: .green) { model.openUpdates() }
+        }
+        if !model.isReady {
+            NoticeRow(text: "Pour commencer : prépare Solo en quelques étapes", symbol: "sparkles", tint: .orange) { settingUp = true }
+        }
+        OnThisPhone()
         if !model.appsWithUpdates.isEmpty {
             VStack(alignment: .leading, spacing: 12) {
                 NavigationLink(value: StoreRoute.sources) {
@@ -377,6 +388,7 @@ struct StoreView: View {
                 }
             }
         }
+        RecentlyAdded()
         if !recent.isEmpty {
             VStack(alignment: .leading, spacing: 14) {
                 HStack(alignment: .firstTextBaseline) {
@@ -405,7 +417,7 @@ struct StoreView: View {
                 Image(systemName: "bag").font(.largeTitle).foregroundStyle(.secondary)
                 Text(SourceStore.userSources.isEmpty ? "Ajoute une source pour remplir le Store." : "Aucune app dans tes sources.").font(.headline)
                 Text("Une source est un lien AltStore ou SideStore (.json) qui donne une liste d'apps.").font(.caption).foregroundStyle(.secondary)
-                Button("Ajouter une source") { adding = true }.buttonStyle(.borderedProminent)
+                Button("Ajouter une source") { adding = true }.buttonStyle(.accent)
             }
             .multilineTextAlignment(.center)
             .frame(maxWidth: .infinity)
@@ -424,7 +436,7 @@ struct StoreView: View {
                     .submitLabel(.done)
                     .onSubmit(addLink)
                 Button("Ajouter", action: addLink)
-                    .buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
+                    .buttonStyle(.accent).buttonBorderShape(.capsule)
                     .disabled(link.trimmingCharacters(in: .whitespaces).isEmpty || store.adding != nil)
             }
             .modifier(StoreCard())
@@ -478,7 +490,7 @@ struct StoreView: View {
     }
 }
 
-private struct StoreCard: ViewModifier {
+struct StoreCard: ViewModifier {
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: 26, style: .continuous)
         content
@@ -504,7 +516,6 @@ struct StoreSearchView: View {
             List(found) { StoreRow(item: $0) }
                 .overlay { if found.isEmpty, !text.isEmpty { ContentUnavailableView.search(text: text) } }
                 .navigationTitle("Rechercher")
-                .homeButton()
                 .searchable(text: $query, prompt: "Apps, développeurs")
                 .navigationDestination(for: StoreRoute.self) { StoreRouteView(route: $0) }
                 .task { await store.load() }

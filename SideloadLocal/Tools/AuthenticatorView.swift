@@ -103,7 +103,7 @@ struct AuthenticatorView: View {
                     ContentUnavailableView {
                         Label("Codes verrouillés", systemImage: "lock.fill")
                     } actions: {
-                        Button("Déverrouiller") { Task { await unlock() } }.buttonStyle(.borderedProminent)
+                        Button("Déverrouiller") { Task { await unlock() } }.buttonStyle(.accent)
                     }
                 } else if store.unreadable {
                     ContentUnavailableView {
@@ -119,7 +119,7 @@ struct AuthenticatorView: View {
                     } description: {
                         Text("Dans la sécurité d'un site, active la validation en deux étapes, puis lis le QR code affiché.")
                     } actions: {
-                        Button("Ajouter un compte") { adding = true }.buttonStyle(.borderedProminent)
+                        Button("Ajouter un compte") { adding = true }.buttonStyle(.accent)
                     }
                 } else {
                     list

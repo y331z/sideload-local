@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Racine de l'app : l'accueil, ou le module ouvert.
+/// Racine de l'app : le Store et la bibliothèque, ou l'app de Solo ouverte (GPS, codes…).
 struct SoloRoot: View {
     @StateObject private var solo = SoloModel.shared
 
@@ -15,9 +15,8 @@ struct SoloRoot: View {
 
     @ViewBuilder private var screen: some View {
         switch solo.screen {
-        case .home: HomeView()
+        case .home, .tool(.sideload): SideloadModule()
         case .settings: SoloSettingsView()
-        case .tool(.sideload): SideloadModule()
         case .tool(.gps): GPSModule()
         case .tool(.codes): CodesView()
         case .tool(.authenticator): AuthenticatorView()
@@ -29,7 +28,7 @@ struct SoloRoot: View {
     }
 }
 
-/// Module Sideload : le Store, la bibliothèque et la recherche.
+/// Écran principal : le Store, la bibliothèque et la recherche.
 struct SideloadModule: View {
     @EnvironmentObject private var model: AppModel
 
@@ -54,150 +53,20 @@ struct SideloadModule: View {
 }
 
 extension View {
-    /// Retour à l'accueil, en haut à gauche de l'écran principal d'un module.
+    /// Croix en haut à gauche : ferme l'app de Solo ouverte (ou les réglages).
     func homeButton() -> some View {
         toolbar {
             ToolbarItem(placement: .topBarLeading) {
-                Button { SoloModel.shared.close() } label: { Image(systemName: "square.grid.2x2.fill") }
-                    .accessibilityLabel("Accueil de Solo")
+                Button { SoloModel.shared.close() } label: { Image(systemName: "xmark") }
+                    .accessibilityLabel("Fermer")
             }
         }
     }
 }
 
-// MARK: - Accueil
+// MARK: - Apps de Solo
 
-struct HomeView: View {
-    @EnvironmentObject private var model: AppModel
-    @ObservedObject private var gps = GPSModel.shared
-    @ScaledMetric(relativeTo: .subheadline) private var tileWidth = 96.0
-    @State private var settingUp = false
-    @State private var editing = false
-    @AppStorage(FavoriteTools.key) private var favorites = ""
-
-    var body: some View {
-        let chosen = FavoriteTools.read(favorites)
-        let others = SoloTool.tools.filter { !chosen.contains($0) }
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 32) {
-                    if !chosen.isEmpty { section("Favoris", chosen, editable: true) }
-                    VStack(spacing: 12) {
-                        if let update = model.latestKnownUpdate {
-                            NoticeRow(text: "Solo \(update.version) est disponible", symbol: "arrow.down.circle.fill", tint: .green) { model.openUpdates() }
-                        }
-                        if !model.isReady {
-                            NoticeRow(text: "Pour commencer : prépare Solo en quelques étapes", symbol: "sparkles", tint: .orange) { settingUp = true }
-                        }
-                        SideloadCard()
-                        GPSCard(gps: gps)
-                    }
-                    if !others.isEmpty { section("Outils", others, editable: chosen.isEmpty) }
-                }
-                .padding(.horizontal, 20)
-                .padding(.top, 8)
-                .padding(.bottom, 32)
-            }
-            .sheet(isPresented: $editing) { FavoritesView() }
-            .background(Color(.systemGroupedBackground))
-            .navigationTitle("Solo")
-            .navigationDestination(isPresented: $settingUp) { SetupView() }
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button { SoloModel.shared.open(.settings) } label: { Image(systemName: "gearshape") }
-                        .accessibilityLabel("Réglages de Solo")
-                }
-            }
-        }
-    }
-
-    private func section(_ title: LocalizedStringKey, _ tools: [SoloTool], editable: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 16) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(title).font(.title2.bold()).accessibilityAddTraits(.isHeader)
-                Spacer()
-                if editable {
-                    Button { editing = true } label: { Text(favorites.isEmpty ? "Choisir des favoris" : "Modifier") }
-                        .font(.subheadline)
-                }
-            }
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: tileWidth), spacing: 12, alignment: .top)], spacing: 22) {
-                ForEach(tools) { tool in
-                    ToolTile(tool: tool)
-                        .contextMenu {
-                            if FavoriteTools.read(favorites).contains(tool) {
-                                Button { toggle(tool) } label: { Label("Retirer des favoris", systemImage: "star.slash") }
-                            } else {
-                                Button { toggle(tool) } label: { Label("Ajouter aux favoris", systemImage: "star") }
-                            }
-                        }
-                }
-            }
-        }
-    }
-
-    private func toggle(_ tool: SoloTool) {
-        withAnimation(.easeOut(duration: 0.25)) { favorites = FavoriteTools.toggling(tool, in: favorites) }
-    }
-}
-
-/// Choisir et ranger les outils favoris.
-private struct FavoritesView: View {
-    @Environment(\.dismiss) private var dismiss
-    @AppStorage(FavoriteTools.key) private var favorites = ""
-
-    var body: some View {
-        let chosen = FavoriteTools.read(favorites)
-        let others = SoloTool.tools.filter { !chosen.contains($0) }
-        NavigationStack {
-            List {
-                Section {
-                    ForEach(chosen) { tool in row(tool) }
-                        .onMove { from, to in
-                            var list = chosen
-                            list.move(fromOffsets: from, toOffset: to)
-                            favorites = FavoriteTools.write(list)
-                        }
-                        .onDelete { indexes in
-                            var list = chosen
-                            list.remove(atOffsets: indexes)
-                            favorites = FavoriteTools.write(list)
-                        }
-                } header: { Text("Favoris") } footer: {
-                    if chosen.isEmpty { Text("Touche un outil ci-dessous pour le mettre tout en haut de l'accueil.") }
-                }
-                if !others.isEmpty {
-                    Section("Autres outils") {
-                        ForEach(others) { tool in
-                            Button { favorites = FavoriteTools.toggling(tool, in: favorites) } label: {
-                                HStack {
-                                    row(tool)
-                                    Spacer()
-                                    Image(systemName: "plus.circle.fill").font(.title3).foregroundStyle(.green)
-                                }
-                            }
-                            .accessibilityHint("Ajouter aux favoris")
-                        }
-                    }
-                }
-            }
-            .environment(\.editMode, .constant(.active))
-            .navigationTitle("Favoris")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { Button("OK") { dismiss() }.fontWeight(.semibold) }
-        }
-        .presentationDetents([.medium, .large])
-    }
-
-    private func row(_ tool: SoloTool) -> some View {
-        HStack(spacing: 12) {
-            ToolIcon(tool: tool, size: 36)
-            Text(tool.title).foregroundStyle(Color.primary)
-        }
-    }
-}
-
-/// Icône d'un module : une vraie icône d'app (Icons/Tool-….png).
+/// Icône d'une app de Solo : une vraie icône d'app (Icons/Tool-….png).
 struct ToolIcon: View {
     let tool: SoloTool
     var size = 60.0
@@ -223,100 +92,52 @@ struct ToolIcon: View {
     }
 }
 
-private struct ToolTile: View {
+/// « Ouvrir », comme pour une app installée : l'app s'ouvre dans Solo.
+struct OpenToolButton: View {
     let tool: SoloTool
 
     var body: some View {
-        Button { SoloModel.shared.open(.tool(tool)) } label: {
-            VStack(spacing: 8) {
-                ToolIcon(tool: tool, size: 64)
-                Text(tool.title).font(.subheadline).foregroundStyle(.primary).lineLimit(2).multilineTextAlignment(.center)
-            }
-            .frame(maxWidth: .infinity)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(PressStyle())
+        Button("Ouvrir") { SoloModel.shared.open(.tool(tool)) }
+            .buttonStyle(.bordered).buttonBorderShape(.capsule).tint(.primary).fontWeight(.semibold)
     }
 }
 
-/// Carte d'une grande app : son icône, son nom et ce qui s'y passe en ce moment.
-private struct MainCard<Accessory: View>: View {
+/// Ligne de la bibliothèque : GPS, codes, photos… rangés avec les apps installées.
+struct ToolRow: View {
     let tool: SoloTool
-    let status: String
-    var progress: Double?
-    @ViewBuilder let accessory: Accessory
 
     var body: some View {
-        HStack(spacing: 14) {
-            Button { SoloModel.shared.open(.tool(tool)) } label: {
-                HStack(spacing: 14) {
-                    ToolIcon(tool: tool)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(tool.title).font(.title3.weight(.semibold)).foregroundStyle(.primary)
-                        Text(status).font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.leading).lineLimit(3)
-                        if let progress { ProgressView(value: min(1, max(0, progress))).padding(.top, 2) }
-                    }
-                    Spacer(minLength: 0)
-                }
-                .contentShape(Rectangle())
+        HStack(spacing: 12) {
+            ToolIcon(tool: tool, size: 48)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(tool.title).font(.headline).lineLimit(1)
+                if tool == .gps { GPSStatusText() } else { Text(tool.about).font(.caption).foregroundStyle(.secondary).lineLimit(2) }
             }
-            .buttonStyle(PressStyle())
-            accessory
+            Spacer(minLength: 8)
+            OpenToolButton(tool: tool)
         }
-        .padding(16)
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .padding(.vertical, 2)
     }
 }
 
-private struct SideloadCard: View {
-    @EnvironmentObject private var model: AppModel
+/// « Position simulée : Paris », en direct.
+struct GPSStatusText: View {
+    @ObservedObject private var gps = GPSModel.shared
 
     var body: some View {
-        MainCard(tool: .sideload, status: status, progress: model.isBusy ? model.progress : nil) {
-            if !model.isBusy, !model.appsWithUpdates.isEmpty {
-                Text("\(model.appsWithUpdates.count)")
-                    .font(.footnote.bold().monospacedDigit()).foregroundStyle(.white)
-                    .padding(.horizontal, 8).frame(minWidth: 26, minHeight: 26)
-                    .background(.red, in: Capsule())
-                    .accessibilityLabel("\(model.appsWithUpdates.count) mises à jour")
-            }
-        }
+        Text(text).font(.caption).foregroundStyle(gps.isActive ? Color.green : Color.secondary).lineLimit(2)
     }
 
-    private var status: String {
-        if model.isBusy { return model.step.isEmpty ? String(localized: "Opération en cours…") : model.step }
-        let installed = model.apps.filter(\.isInstalled)
-        guard !installed.isEmpty else { return String(localized: "Installe des apps depuis l'iPhone, sans ordinateur") }
-        let next = installed.compactMap { app in app.expiresAt.map { (app.name, $0) } }.min { $0.1 < $1.1 }
-        guard let next else { return String(localized: "\(installed.count) apps installées") }
-        if next.1 <= Date() { return String(localized: "\(next.0) a expiré : à re-signer") }
-        return String(localized: "\(next.0) expire \(next.1.formatted(.relative(presentation: .named)))")
-    }
-}
-
-private struct GPSCard: View {
-    @ObservedObject var gps: GPSModel
-
-    var body: some View {
-        MainCard(tool: .gps, status: status) {
-            if gps.isActive {
-                Button("Arrêter", role: .destructive) { Task { await gps.stop() } }
-                    .buttonStyle(.bordered).buttonBorderShape(.capsule)
-                    .disabled(gps.isBusy)
-            }
-        }
-    }
-
-    private var status: String {
+    private var text: String {
         if gps.isBusy { return String(localized: "Connexion…") }
-        guard gps.isActive else { return String(localized: "Change la position de l'iPhone, suis un trajet") }
+        guard gps.isActive else { return SoloTool.gps.about }
         if gps.waitingWiFi { return String(localized: "En attente du Wi‑Fi") }
         return String(localized: "Position simulée : \(gps.history.first?.name ?? String(format: "%.4f, %.4f", gps.latitude, gps.longitude))")
     }
 }
 
-/// Information qui demande une action (mise à jour, appairage).
-private struct NoticeRow: View {
+/// Information qui demande une action (mise à jour, premiers pas).
+struct NoticeRow: View {
     let text: LocalizedStringKey
     let symbol: String
     let tint: Color
@@ -332,11 +153,13 @@ private struct NoticeRow: View {
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 14)
-            .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 26, style: .continuous))
         }
         .buttonStyle(PressStyle())
     }
 }
+
+// MARK: - Styles
 
 /// Léger enfoncement au toucher ; simple fondu si les animations sont réduites.
 struct PressStyle: ButtonStyle {
@@ -347,5 +170,75 @@ struct PressStyle: ButtonStyle {
             .opacity(configuration.isPressed ? 0.7 : 1)
             .scaleEffect(configuration.isPressed && !reduceMotion ? 0.97 : 1)
             .animation(.easeOut(duration: 0.15), value: configuration.isPressed)
+    }
+}
+
+/// Bouton principal, à la couleur choisie : texte noir sur les couleurs claires, blanc sinon.
+struct AccentButtonStyle: PrimitiveButtonStyle {
+    @AppStorage("accent") private var accent = AccentChoice.violet.rawValue
+
+    func makeBody(configuration: Configuration) -> some View {
+        Button(role: configuration.role) { configuration.trigger() } label: {
+            configuration.label.foregroundStyle((AccentChoice(rawValue: accent) ?? .violet).textColor)
+        }
+        .buttonStyle(.borderedProminent)
+    }
+}
+
+extension PrimitiveButtonStyle where Self == AccentButtonStyle {
+    static var accent: AccentButtonStyle { AccentButtonStyle() }
+}
+
+/// Présentation de l'icône en haut de la page d'une app.
+enum AppPageStyle: String, CaseIterable, Identifiable {
+    case stack, flat, glow, reflection, compact
+    static let key = "appPageStyle"
+    var id: String { rawValue }
+
+    var title: LocalizedStringKey {
+        switch self {
+        case .stack: return "Pile 3D"
+        case .flat: return "Simple"
+        case .glow: return "Halo"
+        case .reflection: return "Reflet"
+        case .compact: return "Compact"
+        }
+    }
+}
+
+/// L'icône d'une app selon le style choisi. `size` : côté de l'icône.
+struct StyledIcon<Icon: View>: View {
+    let style: AppPageStyle
+    let size: Double
+    @ViewBuilder let icon: Icon
+
+    var body: some View {
+        switch style {
+        case .flat, .compact:
+            icon
+        case .glow:
+            icon.background { icon.scaleEffect(1.15).blur(radius: size * 0.22).opacity(0.75).accessibilityHidden(true) }
+                .padding(size * 0.16)
+        case .reflection:
+            VStack(spacing: size * 0.05) {
+                icon
+                icon.scaleEffect(y: -1)
+                    .frame(height: size * 0.4, alignment: .top)
+                    .clipped()
+                    .mask { LinearGradient(colors: [.black.opacity(0.4), .clear], startPoint: .top, endPoint: .bottom) }
+                    .accessibilityHidden(true)
+            }
+        case .stack:
+            ZStack {
+                ForEach([2, 1, 0], id: \.self) { layer in
+                    icon.opacity([1, 0.55, 0.3][layer])
+                        .rotation3DEffect(.degrees(48), axis: (x: 1, y: 0, z: 0), perspective: 0.3)
+                        .rotationEffect(.degrees(-14))
+                        .offset(y: Double(layer) * size * 0.15)
+                        .accessibilityHidden(layer > 0)
+                }
+            }
+            .padding(.bottom, size * 0.15)
+        }
     }
 }

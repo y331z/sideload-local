@@ -11,6 +11,13 @@ struct ReleaseNote: Identifiable {
 
 enum ReleaseNotes {
     static let all: [ReleaseNote] = [
+        ReleaseNote(version: "3.3.0",
+                    new: ["Solo s'ouvre directement sur le Store, avec les apps de ton iPhone tout en haut. L'ancien accueil et ses favoris sont retirés.",
+                          "GPS et les outils apparaissent comme des apps installées : touche « Ouvrir ».",
+                          "Bibliothèque : une carte montre ton compte ou ton certificat et la prochaine re-signature.",
+                          "Un seul écran de réglages : aspect, page de départ, icône des pages d'apps et nouvelles couleurs.",
+                          "Lien copié ? Solo te propose de l'ajouter au Store."],
+                    fixes: []),
         ReleaseNote(version: "3.2.1",
                     new: ["Ajouter un lien est direct : colle l'adresse d'un site ou d'une source, ses apps arrivent dans le Store.",
                           "Store › Sources : la liste d'une source montre la description et les tweaks de chaque app."],

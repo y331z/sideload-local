@@ -1,16 +1,15 @@
 import SwiftUI
 import AppIntents
 
-/// Les modules de Solo, dans l'ordre de l'accueil.
+/// Les modules de Solo, dans l'ordre d'affichage.
 enum SoloTool: String, CaseIterable, Identifiable, Hashable {
     case sideload, gps, codes, authenticator, photos, network, device, text
 
     var id: String { rawValue }
     /// Réglage « Ouvrir au lancement ».
     static let startKey = "startTool"
-    /// Les deux grandes apps, présentées en premier.
-    static let main: [SoloTool] = [.sideload, .gps]
-    static let tools: [SoloTool] = allCases.filter { !main.contains($0) }
+    /// Apps comprises dans Solo, présentées comme des apps installées.
+    static let builtIn: [SoloTool] = allCases.filter { $0 != .sideload }
 
     var title: String {
         switch self {
@@ -22,6 +21,19 @@ enum SoloTool: String, CaseIterable, Identifiable, Hashable {
         case .network: return String(localized: "Réseau")
         case .device: return String(localized: "iPhone")
         case .text: return String(localized: "Texte")
+        }
+    }
+
+    var about: String {
+        switch self {
+        case .sideload: return String(localized: "Installe des apps depuis l'iPhone, sans ordinateur")
+        case .gps: return String(localized: "Change la position de l'iPhone, suis un trajet")
+        case .codes: return String(localized: "Lire et créer des QR codes")
+        case .authenticator: return String(localized: "Codes de connexion à 6 chiffres")
+        case .photos: return String(localized: "Retirer le lieu, convertir, créer un PDF")
+        case .network: return String(localized: "Connexion, adresses et vitesse de réponse")
+        case .device: return String(localized: "Batterie, stockage et modèle")
+        case .text: return String(localized: "Compter, nettoyer et convertir du texte")
         }
     }
 
@@ -52,26 +64,6 @@ enum SoloTool: String, CaseIterable, Identifiable, Hashable {
     }
 }
 
-/// Outils mis en haut de l'accueil, dans l'ordre choisi (« photos,codes »).
-enum FavoriteTools {
-    static let key = "favoriteTools"
-
-    static func read(_ text: String) -> [SoloTool] {
-        var list: [SoloTool] = []
-        for name in text.split(separator: ",") {
-            if let tool = SoloTool(rawValue: String(name)), SoloTool.tools.contains(tool), !list.contains(tool) { list.append(tool) }
-        }
-        return list
-    }
-
-    static func write(_ tools: [SoloTool]) -> String { tools.map(\.rawValue).joined(separator: ",") }
-
-    static func toggling(_ tool: SoloTool, in text: String) -> String {
-        let list = read(text)
-        return write(list.contains(tool) ? list.filter { $0 != tool } : list + [tool])
-    }
-}
-
 enum SoloScreen: Hashable {
     case home, settings, tool(SoloTool)
 }
@@ -88,10 +80,12 @@ final class SoloModel: ObservableObject {
 
     private init() {
         let start = UserDefaults.standard.string(forKey: SoloTool.startKey).flatMap(SoloTool.init(rawValue:))
-        screen = start.map(SoloScreen.tool) ?? .home
+        screen = start.map { $0 == .sideload ? .home : .tool($0) } ?? .home
     }
 
     func open(_ next: SoloScreen) {
+        // Le Sideload est l'écran principal.
+        let next = next == .tool(.sideload) ? .home : next
         guard next != screen else { return }
         origin = next == .settings ? screen : .home
         screen = next

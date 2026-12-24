@@ -80,7 +80,7 @@ private struct CodeResult: View {
                 Text(url.host ?? "").font(.headline)
                 Text(raw).font(.footnote).foregroundStyle(.secondary).lineLimit(4).textSelection(.enabled)
                 HStack(spacing: 20) {
-                    Button { openURL(url) } label: { Label("Ouvrir", systemImage: "safari") }.buttonStyle(.borderedProminent)
+                    Button { openURL(url) } label: { Label("Ouvrir", systemImage: "safari") }.buttonStyle(.accent)
                     CopyButton(text: raw)
                 }
             case .wifi(let network):
@@ -93,7 +93,7 @@ private struct CodeResult: View {
                 }
             case .otp(let link):
                 Label("Compte à code temporaire", systemImage: "key.fill").font(.headline)
-                Button { add(link) } label: { Label("Ajouter aux codes 2FA", systemImage: "plus") }.buttonStyle(.borderedProminent)
+                Button { add(link) } label: { Label("Ajouter aux codes 2FA", systemImage: "plus") }.buttonStyle(.accent)
             case .text(let text):
                 Text(text).lineLimit(8).textSelection(.enabled)
                 CopyButton(text: text)

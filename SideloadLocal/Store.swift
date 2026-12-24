@@ -363,7 +363,7 @@ struct GetButton: View {
                     if let source = item.updateSource, mine.source != source { model.setSource(source, for: mine) }
                     Task { await model.installVersion(latest, for: mine, explicit: false) }
                 }
-                .buttonStyle(.borderedProminent).controlSize(.small).disabled(model.isBusy)
+                .buttonStyle(.accent).controlSize(.small).disabled(model.isBusy)
             } else {
                 Text("Ajoutée").font(.caption.bold()).foregroundStyle(.secondary)
             }
@@ -378,6 +378,7 @@ struct GetButton: View {
 
 struct StoreAppView: View {
     let item: StoreApp
+    @AppStorage(AppPageStyle.key) private var style = AppPageStyle.flat.rawValue
     @State private var fullText = false
     @State private var shot: Int?
     @State private var injected: InjectedTweaks?
@@ -387,16 +388,7 @@ struct StoreAppView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                HStack(spacing: 16) {
-                    RemoteIcon(url: app.iconURL, size: 96)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(app.name).font(.title2.bold())
-                        if !app.developer.isEmpty { Text(app.developer).font(.subheadline).foregroundStyle(.secondary) }
-                        GetButton(item: item).padding(.top, 4)
-                    }
-                    Spacer(minLength: 0)
-                }
-                .padding(.horizontal)
+                header.padding(.horizontal)
 
                 if !app.screenshots.isEmpty {
                     ScrollView(.horizontal, showsIndicators: false) {
@@ -465,6 +457,29 @@ struct StoreAppView: View {
             .tabViewStyle(.page)
             .background(Color.black)
             .presentationDragIndicator(.visible)
+        }
+    }
+
+    @ViewBuilder private var header: some View {
+        let choice = AppPageStyle(rawValue: style) ?? .flat
+        if choice == .compact {
+            HStack(spacing: 16) {
+                RemoteIcon(url: app.iconURL, size: 96)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(app.name).font(.title2.bold())
+                    if !app.developer.isEmpty { Text(app.developer).font(.subheadline).foregroundStyle(.secondary) }
+                    GetButton(item: item).padding(.top, 4)
+                }
+                Spacer(minLength: 0)
+            }
+        } else {
+            VStack(spacing: 6) {
+                StyledIcon(style: choice, size: 128) { RemoteIcon(url: app.iconURL, size: 128) }.padding(.bottom, 8)
+                Text(app.name).font(.title.bold()).multilineTextAlignment(.center)
+                if !app.developer.isEmpty { Text(app.developer).font(.subheadline).foregroundStyle(.secondary) }
+                GetButton(item: item).controlSize(.large).padding(.top, 8)
+            }
+            .frame(maxWidth: .infinity)
         }
     }
 

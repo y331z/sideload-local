@@ -396,7 +396,7 @@ struct DirectInstallView: View {
 
     private func wide(_ title: LocalizedStringKey, action: @escaping () -> Void) -> some View {
         Button(action: action) { Text(title).frame(maxWidth: .infinity) }
-            .buttonStyle(.borderedProminent).controlSize(.large)
+            .buttonStyle(.accent).controlSize(.large)
     }
 }
 
@@ -443,7 +443,7 @@ private struct TrustSteps: View {
             Text("À faire une seule fois").font(.headline)
             step(1, "Télécharge le certificat de Solo et touche « Autoriser ».")
             Button { install.openProfile() } label: { Text("Télécharger le certificat").frame(maxWidth: .infinity) }
-                .buttonStyle(.borderedProminent).controlSize(.large)
+                .buttonStyle(.accent).controlSize(.large)
             step(2, "Ouvre Réglages, touche « Profil téléchargé » en haut, puis « Installer ».")
             step(3, "Toujours dans Réglages : Général › Informations › Réglages des certificats (tout en bas). Active « Solo (cet iPhone) ».")
             Button { OnDevicePairingView.openSettings() } label: { Text("Ouvrir Réglages").frame(maxWidth: .infinity) }

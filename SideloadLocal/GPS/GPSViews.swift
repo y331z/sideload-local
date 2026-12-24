@@ -125,7 +125,7 @@ struct GPSMapScreen: View {
                 if !fullScreen {
                     VStack(spacing: 8) {
                         HStack(spacing: 8) {
-                            RoundButton(systemImage: "square.grid.2x2.fill", label: "Accueil de Solo") {
+                            RoundButton(systemImage: "xmark", label: "Fermer") {
                                 searching = false
                                 SoloModel.shared.close()
                             }

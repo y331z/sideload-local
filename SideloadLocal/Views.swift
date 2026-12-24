@@ -162,6 +162,20 @@ struct AppsView: View {
     var body: some View {
         NavigationStack {
             List {
+                Section {
+                    LibraryHeader {
+                        Button { open(.ipa) } label: { Label("Ajouter une IPA…", systemImage: "doc.badge.plus") }
+                        Button { askingLink = true } label: { Label("Ajouter depuis un lien…", systemImage: "link.badge.plus") }
+                        Button { open(.folder) } label: { Label("Chercher les IPA dans un dossier…", systemImage: "folder.badge.plus") }
+                        Button { Task { await model.detectInstalledApps(manual: true) } } label: {
+                            Label("Détecter les apps signées de l'iPhone", systemImage: "iphone.and.arrow.forward")
+                        }
+                    }
+                    SigningCard().padding(.top, 4)
+                }
+                .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0))
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
                 if !model.isReady {
                     Section {
                         NavigationLink { SetupView() } label: { Label("Pour commencer", systemImage: "sparkles").foregroundStyle(.orange) }
@@ -183,9 +197,13 @@ struct AppsView: View {
                     }
                 }
                 Section {
+                    ToolRow(tool: .gps)
                     if model.apps.isEmpty {
-                        Text("Aucune app. Ajoute une IPA avec +.")
-                            .foregroundStyle(.secondary)
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text("Les apps que tu télécharges arrivent ici.").foregroundStyle(.secondary)
+                            Button("Découvrir") { model.tab = 3 }.buttonStyle(.bordered).buttonBorderShape(.capsule).tint(.primary)
+                        }
+                        .padding(.vertical, 4)
                     }
                     ForEach(model.apps) { app in
                         NavigationLink { AppDetailView(appID: app.id) } label: { AppRow(app: app) { open(.attach(app)) } }
@@ -201,6 +219,9 @@ struct AppsView: View {
                 } footer: { InfoNote {
                     Text("Apps avec l'identifiant Apple gratuit sur l'iPhone : \(model.freeAppsInstalled)/3 (Solo compris), à re-signer tous les 7 jours. Avec un certificat importé : pas de limite, selon son profil. Touche une app pour l'installer, la re-signer, voir ses versions, sa source et sa signature. Glisse vers la gauche pour la retirer de la liste.")
                 } }
+                Section("Outils") {
+                    ForEach(SoloTool.builtIn.filter { $0 != .gps }) { ToolRow(tool: $0) }
+                }
                 FoundIPAsSection(open: open)
                 DeviceAppsSection()
                 Section("Solo") {
@@ -221,32 +242,16 @@ struct AppsView: View {
                 }
             }
             .navigationTitle("Bibliothèque")
-            .navigationDestination(item: $model.sidePanel) { panel in
-                switch panel {
-                case .account: AccountView()
-                case .settings: SideloadSettingsView()
-                }
+            .toolbar(.hidden, for: .navigationBar)
+            .overlay(alignment: .top) {
+                Color.clear.frame(height: 0).background(Color(.systemGroupedBackground), ignoresSafeAreaEdges: .top)
             }
-            .homeButton()
+            .navigationDestination(item: $model.sidePanel) { _ in AccountView() }
+            .navigationDestination(item: $model.openedApp) { AppDetailView(appID: $0) }
             .refreshable {
                 await uninterrupted {
                     await model.scanIPAs()
                     await model.detectInstalledApps(manual: true)
-                }
-            }
-            .toolbar {
-                ToolbarItemGroup(placement: .topBarTrailing) {
-                    Button { model.sidePanel = .account } label: { Image(systemName: "person.crop.circle") }.accessibilityLabel("Compte")
-                    Button { model.sidePanel = .settings } label: { Image(systemName: "gearshape") }.accessibilityLabel("Réglages")
-                    Menu {
-                        Button { open(.ipa) } label: { Label("Ajouter une IPA…", systemImage: "doc.badge.plus") }
-                        Button { askingLink = true } label: { Label("Ajouter depuis un lien…", systemImage: "link.badge.plus") }
-                        Button { open(.folder) } label: { Label("Chercher les IPA dans un dossier…", systemImage: "folder.badge.plus") }
-                        Button { Task { await model.detectInstalledApps(manual: true) } } label: {
-                            Label("Détecter les apps signées de l'iPhone", systemImage: "iphone.and.arrow.forward")
-                        }
-                    } label: { Image(systemName: "plus") }
-                    .disabled(model.isBusy)
                 }
             }
             .alert("Ajouter depuis un lien", isPresented: $askingLink) {
@@ -322,7 +327,7 @@ struct FoundIPARow: View {
             }
             HStack {
                 Button("Installer") { model.installFound(ipa) }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.accent)
                 Button {
                     Task { await model.signFound(ipa) }
                 } label: {
@@ -373,11 +378,21 @@ struct AppRow: View {
     let app: SideloadedApp
     /// Ouvre le sélecteur de fichiers pour ajouter l'IPA de cette app.
     var attachIPA: () -> Void = {}
+    @AppStorage("installProgress") private var progressStyle = "bar"
+    private var ring: Bool { progressStyle == "ring" }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 12) {
                 AppIconView(url: app.iconURL)
+                    .overlay {
+                        if ring, model.busyApp == app.id {
+                            ZStack {
+                                RoundedRectangle(cornerRadius: 11, style: .continuous).fill(.black.opacity(0.55))
+                                ProgressRing(value: model.progress).padding(7).environment(\.colorScheme, .dark)
+                            }
+                        }
+                    }
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 6) {
                         Text(app.name).font(.headline).lineLimit(1)
@@ -397,7 +412,9 @@ struct AppRow: View {
                 RemainingTime(expires: app.expiresAt, installed: app.isInstalled)
             }
             if model.busyApp == app.id {
-                ProgressView(value: model.progress) { Text(model.step).font(.caption) }
+                if ring { Text(model.step).font(.caption).foregroundStyle(.secondary) } else {
+                    ProgressView(value: model.progress) { Text(model.step).font(.caption) }
+                }
             }
         }
         .padding(.vertical, 2)
@@ -498,7 +515,7 @@ struct SignedExportView: View {
                 ShareLink(item: export.url) {
                     Label("Partager l'IPA signée", systemImage: "square.and.arrow.up").frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.accent)
                 Spacer()
             }
             .padding(24)
@@ -836,13 +853,9 @@ struct SideloadSettingsView: View {
             } footer: { InfoNote {
                 Text("Les .ipa de ces dossiers s'affichent dans la bibliothèque avec « Installer » et « Signer ». Ajoute un dossier (Téléchargements…) avec le bouton + de la bibliothèque ; glisse vers la gauche pour en retirer un.")
             } }
-            Section {
-                Button { SoloModel.shared.open(.settings) } label: { Label("Réglages de Solo", systemImage: "gearshape") }
-            } footer: {
-                Text("Appairage, connexion à l'iPhone, apparence, mises à jour et sauvegarde.")
-            }
         }
-        .navigationTitle("Réglages")
+        .navigationTitle("Installation et re-signature")
+        .navigationBarTitleDisplayMode(.inline)
         .onDisappear { model.saveSettings() }
     }
 }
@@ -853,11 +866,31 @@ struct SideloadSettingsView: View {
 struct SoloSettingsView: View {
     @EnvironmentObject private var model: AppModel
     @AppStorage(SoloTool.startKey) private var startTool = ""
+    @AppStorage("theme") private var theme = "system"
+    @AppStorage("installProgress") private var progressStyle = "bar"
+    @AppStorage(StoreView.startKey) private var startPage = "store"
     @State private var importing = false
 
     var body: some View {
         NavigationStack {
             Form {
+                Section("Aspect") {
+                    segmented("Apparence", $theme, [("Sombre", "dark"), ("Clair", "light"), ("Comme l'iPhone", "system")])
+                    segmented("Avancée d'une installation", $progressStyle, [("Barre", "bar"), ("Anneau", "ring")])
+                    segmented("Page de départ", $startPage, [("Store", "store"), ("Sources", "sources")])
+                }
+                Section("Icône sur la page d'une app") { AppPageStylePicker() }
+                Section("Couleur") { AccentPicker() }
+                Section("Signature") {
+                    NavigationLink { AccountView() } label: {
+                        LabeledContent {
+                            Text(model.defaultCertificate?.title ?? (model.appleID.map { AppModel.censor($0) } ?? String(localized: "Non connecté"))).lineLimit(1)
+                        } label: { Label("Compte et certificats", systemImage: "person.crop.circle") }
+                    }
+                    Toggle(isOn: $model.autoRefresh) { Label("Re-signer automatiquement", systemImage: "arrow.triangle.2.circlepath") }
+                        .onChange(of: model.autoRefresh) { _, on in if on { model.requestNotifications() } }
+                    NavigationLink { SideloadSettingsView() } label: { Label("Installation et re-signature", systemImage: "signature") }
+                }
                 Section {
                     // Comme « Journal » : une ligne avec la flèche à droite, qui ouvre l'écran
                     // Mises à jour (« Rechercher une mise à jour », version installée).
@@ -908,10 +941,10 @@ struct SoloSettingsView: View {
                 } }
                 Section {
                     Picker(selection: $startTool) {
-                        Text("Accueil").tag("")
-                        ForEach(SoloTool.allCases) { Text($0.title).tag($0.rawValue) }
+                        Text("Store").tag("")
+                        ForEach(SoloTool.builtIn) { Text($0.title).tag($0.rawValue) }
                     } label: { Label("Ouvrir au lancement", systemImage: "square.grid.2x2") }
-                    NavigationLink { AppearanceView() } label: { Label("Apparence, couleur et icône", systemImage: "paintpalette") }
+                    NavigationLink { AppearanceView() } label: { Label("Icône de Solo et effets", systemImage: "paintpalette") }
                     NavigationLink { LanguageView() } label: {
                         LabeledContent {
                             Text(Bundle.main.preferredLocalizations.first == "en" ? "English" : "Français")
@@ -928,7 +961,8 @@ struct SoloSettingsView: View {
                 } }
                 CreditsSection(app: "Solo")
             }
-            .navigationTitle("Réglages de Solo")
+            .navigationTitle("Réglages")
+            .navigationBarTitleDisplayMode(.inline)
             .homeButton()
             .navigationDestination(isPresented: $model.showUpdates) { UpdateView() }
             .onDisappear { model.saveSettings() }
@@ -936,6 +970,21 @@ struct SoloSettingsView: View {
                 if case let .success(url) = result { model.importPairing(url) }
             }
         }
+    }
+}
+
+private extension SoloSettingsView {
+    /// Titre, puis un choix sur toute la largeur.
+    func segmented(_ title: LocalizedStringKey, _ value: Binding<String>, _ choices: [(LocalizedStringKey, String)]) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(title)
+            Picker(title, selection: value) {
+                ForEach(choices, id: \.1) { Text($0.0).tag($0.1) }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+        }
+        .padding(.vertical, 8)
     }
 }
 

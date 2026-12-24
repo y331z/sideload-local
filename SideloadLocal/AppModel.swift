@@ -178,7 +178,9 @@ final class AppModel: ObservableObject {
     @Published var prompt: Prompt?
     /// Onglet du Sideload : 0 bibliothèque, 3 Store, 4 recherche.
     @Published var tab = 3
-    /// Compte ou réglages, ouverts depuis la bibliothèque.
+    /// App dont la fiche est ouverte dans la bibliothèque.
+    @Published var openedApp: UUID?
+    /// Compte, ouvert depuis la bibliothèque.
     @Published var sidePanel: SidePanel?
     @Published private(set) var loginError: String?
     /// Certificats importés (.p12 + .mobileprovision).

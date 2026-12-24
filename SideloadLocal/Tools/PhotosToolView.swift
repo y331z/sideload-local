@@ -112,7 +112,7 @@ struct PhotosToolView: View {
                     } description: {
                         Text("Retire le lieu et les détails de prise de vue, change le format ou la taille, ou réunis des photos dans un PDF. Tout se passe sur l'iPhone, et tes originaux ne changent pas.")
                     } actions: {
-                        picker.buttonStyle(.borderedProminent)
+                        picker.buttonStyle(.accent)
                     }
                 } else {
                     form

@@ -28,11 +28,11 @@ Les outils marchent tels quels. Pour le **Sideload** et le **GPS** :
 
 1. Télécharge **`SideloadLocal.ipa`** depuis la [dernière release](../../releases/latest).
 2. Installe-la avec Sideloadly (ou AltStore), puis sur l'iPhone : Réglages › Général › VPN et gestion de l'appareil › fais confiance à ton identifiant Apple.
-3. Dans les réglages de Solo (en haut à droite de l'accueil) : **Relier cet iPhone avec un code** (iOS 27 ou plus), ou importe `GPSLocal-iPhone.plist`.
+3. Dans les réglages de Solo (Bibliothèque › roue dentée) : **Relier cet iPhone avec un code** (iOS 27 ou plus), ou importe `GPSLocal-iPhone.plist`.
 4. **Sideload › Compte** : connecte-toi avec ton identifiant Apple.
 5. Allume **LocalDevVPN**.
 
-L'écran **Pour commencer** de l'accueil te guide. Avec un certificat importé, les étapes 3 à 5 ne sont pas nécessaires pour installer des apps.
+L'écran **Pour commencer**, en haut du Store, te guide. Avec un certificat importé, les étapes 3 à 5 ne sont pas nécessaires pour installer des apps.
 
 ## Sideload
 
@@ -151,10 +151,18 @@ cd core && cargo test --release --lib   # moteur
 Structure :
 
 - `core/` : le cœur en Rust (connexion Apple, signature, tunnel Remote Pairing, installation), exposé à l'app par une interface C (`core/include/sideload_core.h`). `sl-test` est une version en ligne de commande pour Mac (`cargo run --release --features cli --bin sl-test -- account|revoke|apps|install …`).
-- `SideloadLocal/` : l'app SwiftUI. `Solo/` (accueil), `GPS/`, `Tools/` (les outils), `Logic/` (logique sans interface, testée dans `Tests/`) ; le reste est le module Sideload et les réglages.
+- `SideloadLocal/` : l'app SwiftUI. `Solo/` (écran principal), `GPS/`, `Tools/` (les outils), `Logic/` (logique sans interface, testée dans `Tests/`) ; le reste est le module Sideload et les réglages.
 - `Vendor/isideload/` : [isideload](https://github.com/nab138/isideload) (MIT), avec une connexion anisette plus robuste.
 
 ## Nouveautés
+
+### 3.3.0
+
+- **Solo s'ouvre directement sur le Store**, avec les apps de l'iPhone tout en haut et les dernières téléchargées. L'ancien accueil et ses favoris sont retirés.
+- **GPS et les outils sont présentés comme des apps installées**, avec un bouton « Ouvrir ».
+- **Bibliothèque** : une carte montre le compte ou le certificat utilisé et la prochaine re-signature automatique.
+- **Un seul écran de réglages** : aspect, page de départ, icône des pages d'apps (pile 3D, halo, reflet…) et six nouvelles couleurs.
+- Un lien copié est proposé en haut du Store.
 
 ### 3.2.1
 

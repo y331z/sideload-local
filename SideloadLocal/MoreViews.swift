@@ -4,10 +4,16 @@ import SwiftUI
 
 /// Couleurs d'accent proposées.
 enum AccentChoice: String, CaseIterable, Identifiable {
-    case violet, bleu, vert, orange, rose, rouge, menthe, gris
+    case citron, turquoise, ciel, lavande, bonbon, abricot, violet, bleu, vert, orange, rose, rouge, menthe, gris
     var id: String { rawValue }
     var color: Color {
         switch self {
+        case .citron: return Self.pastel(0.77, 0.96, 0.26)
+        case .turquoise: return Self.pastel(0.52, 0.91, 0.83)
+        case .ciel: return Self.pastel(0.56, 0.82, 0.97)
+        case .lavande: return Self.pastel(0.75, 0.70, 0.97)
+        case .bonbon: return Self.pastel(0.93, 0.66, 0.82)
+        case .abricot: return Self.pastel(0.95, 0.73, 0.48)
         case .violet: return Color(red: 0.45, green: 0.32, blue: 0.98)
         case .bleu: return .blue
         case .vert: return .green
@@ -19,6 +25,77 @@ enum AccentChoice: String, CaseIterable, Identifiable {
         }
     }
     var title: String { rawValue.prefix(1).uppercased() + rawValue.dropFirst() }
+    private var isPastel: Bool { [.citron, .turquoise, .ciel, .lavande, .bonbon, .abricot].contains(self) }
+    /// Texte posé sur la couleur.
+    var textColor: Color { isPastel ? Color(UIColor { $0.userInterfaceStyle == .dark ? .black : .white }) : .white }
+
+    /// Couleur claire en mode sombre ; foncée en mode clair, pour rester lisible sur du blanc.
+    private static func pastel(_ red: Double, _ green: Double, _ blue: Double) -> Color {
+        Color(UIColor { traits in
+            let k = traits.userInterfaceStyle == .dark ? 1 : 0.55
+            return UIColor(red: red * k, green: green * k, blue: blue * k, alpha: 1)
+        })
+    }
+}
+
+/// Pastilles de couleur, comme dans les réglages.
+struct AccentPicker: View {
+    @AppStorage("accent") private var accent = AccentChoice.violet.rawValue
+
+    var body: some View {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 7), spacing: 16) {
+            ForEach(AccentChoice.allCases) { choice in
+                Button { accent = choice.rawValue } label: {
+                    Circle().fill(choice.color).frame(width: 32, height: 32)
+                        .overlay { if accent == choice.rawValue { Circle().stroke(Color.primary, lineWidth: 2.5).padding(-4) } }
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(choice.title)
+                .accessibilityAddTraits(accent == choice.rawValue ? .isSelected : [])
+            }
+        }
+        .padding(.vertical, 10)
+    }
+}
+
+/// Les cinq présentations de l'icône, dessinées en petit.
+struct AppPageStylePicker: View {
+    @AppStorage(AppPageStyle.key) private var style = AppPageStyle.flat.rawValue
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(AppPageStyle.allCases) { choice in
+                let selected = style == choice.rawValue
+                Button { style = choice.rawValue } label: {
+                    VStack(spacing: 6) {
+                        HStack(spacing: 4) {
+                            StyledIcon(style: choice, size: 30) {
+                                RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color.accentColor.gradient)
+                                    .frame(width: choice == .compact ? 20 : 30, height: choice == .compact ? 20 : 30)
+                            }
+                            if choice == .compact {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Capsule().fill(.secondary).frame(width: 20, height: 4)
+                                    Capsule().fill(.tertiary).frame(width: 14, height: 4)
+                                }
+                            }
+                        }
+                        .frame(height: 56)
+                        Text(choice.title).font(.caption2.weight(selected ? .semibold : .regular)).foregroundStyle(selected ? Color.primary : Color.secondary)
+                            .lineLimit(1).minimumScaleFactor(0.7)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 8)
+                    .background { if selected { RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.primary.opacity(0.1)) } }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(selected ? .isSelected : [])
+            }
+        }
+        .padding(.horizontal, -8)
+        .padding(.vertical, 4)
+    }
 }
 
 /// Icônes de l'app proposées (déclarées dans Info.plist › CFBundleAlternateIcons).
@@ -50,8 +127,6 @@ extension View {
 }
 
 struct AppearanceView: View {
-    @AppStorage("theme") private var theme = "system"
-    @AppStorage("accent") private var accent = AccentChoice.violet.rawValue
     @AppStorage("liquidGlass") private var liquidGlass = true
     @AppStorage("reduceAnimations") private var reduceAnimations = false
     @State private var currentIcon = UIApplication.shared.alternateIconName
@@ -59,31 +134,6 @@ struct AppearanceView: View {
 
     var body: some View {
         Form {
-            Section("Thème") {
-                Picker("Apparence", selection: $theme) {
-                    Text("Système").tag("system")
-                    Text("Clair").tag("light")
-                    Text("Sombre").tag("dark")
-                }
-                .pickerStyle(.segmented)
-            }
-            Section("Couleur") {
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 4), spacing: 14) {
-                    ForEach(AccentChoice.allCases) { choice in
-                        Button {
-                            accent = choice.rawValue
-                        } label: {
-                            VStack(spacing: 4) {
-                                Circle().fill(choice.color).frame(width: 34, height: 34)
-                                    .overlay(Circle().stroke(Color.primary, lineWidth: accent == choice.rawValue ? 3 : 0).padding(-4))
-                                Text(choice.title).font(.caption2).foregroundStyle(.secondary)
-                            }
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-                .padding(.vertical, 6)
-            }
             Section {
                 Toggle("Effet Liquid Glass", isOn: $liquidGlass)
                 Toggle("Réduire les animations", isOn: $reduceAnimations)
@@ -114,7 +164,8 @@ struct AppearanceView: View {
                 Text("iOS affiche une petite fenêtre de confirmation quand l'icône change.")
             } }
         }
-        .navigationTitle("Apparence")
+        .navigationTitle("Icône de Solo et effets")
+        .navigationBarTitleDisplayMode(.inline)
     }
 
     private func setIcon(_ icon: AppIconChoice) {
@@ -366,7 +417,7 @@ struct AppDetailView: View {
             } else if let suggested = app.suggestedSource {
                 Text("Source trouvée automatiquement : \(suggested.label)").font(.callout)
                 HStack {
-                    Button("Utiliser") { model.acceptSuggestion(for: app) }.buttonStyle(.borderedProminent)
+                    Button("Utiliser") { model.acceptSuggestion(for: app) }.buttonStyle(.accent)
                     Button("Ignorer") { model.rejectSuggestion(for: app) }.buttonStyle(.bordered)
                 }
             }
@@ -525,7 +576,7 @@ struct SourcesView: View {
                                     }
                                 }
                                 HStack {
-                                    Button("Utiliser cette source") { model.acceptSuggestion(for: app) }.buttonStyle(.borderedProminent)
+                                    Button("Utiliser cette source") { model.acceptSuggestion(for: app) }.buttonStyle(.accent)
                                     Button("Ignorer") { model.rejectSuggestion(for: app) }.buttonStyle(.bordered)
                                 }
                                 .controlSize(.small)
@@ -852,7 +903,7 @@ struct LinkFlowView: View {
             Button { model.cancelLinkFlow() } label: { Text("Annuler").frame(maxWidth: .infinity) }
                 .buttonStyle(.bordered)
             Button { model.confirmLinkFlow() } label: { Text(add).frame(maxWidth: .infinity) }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.accent)
         }
         .controlSize(.large)
     }
