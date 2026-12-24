@@ -83,7 +83,7 @@
 "Le serveur anisette fournit les identifiants de « machine » demandés par Apple à la connexion ; il ne reçoit jamais ton mot de passe. Changement pris en compte en quittant cet onglet." = "The anisette server provides the “machine” identifiers Apple asks for at sign-in; it never receives your password. Changes apply when you leave this tab.";
 "Le serveur anisette fournit les identifiants de « machine » demandés par Apple. Il ne reçoit jamais ton mot de passe. Si la connexion échoue, essaie un autre serveur." = "The anisette server provides the “machine” identifiers Apple asks for. It never receives your password. If sign-in fails, try another server.";
 "Lecture de la source…" = "Reading the source…";
-"Les .ipa de ces dossiers s'affichent dans l'onglet Apps avec « Installer » et « Signer ». Ajoute un dossier (Téléchargements…) avec le bouton + de l'onglet Apps ; glisse vers la gauche pour en retirer un." = "IPAs in these folders show in the Apps tab with “Install” and “Sign”. Add a folder (Downloads…) with the + button in the Apps tab; swipe left to remove one.";
+"Les .ipa de ces dossiers s'affichent dans la bibliothèque avec « Installer » et « Signer ». Ajoute un dossier (Téléchargements…) avec le bouton + de la bibliothèque ; glisse vers la gauche pour en retirer un." = "IPAs in these folders show in the library with “Install” and “Sign”. Add a folder (Downloads…) with the + button in the library; swipe left to remove one.";
 "Les apps (puis Solo lui-même) sont re-signées à l'ouverture de l'app et en arrière-plan quand iOS le permet. Pour une heure fixe : app Raccourcis › Automatisation › Heure de la journée › action « Re-signer les apps » › Exécuter immédiatement. Le VPN doit être allumé (active « Connexion à la demande »). Si Apple demande un code, une notification te prévient." = "Apps (then Solo itself) are re-signed when the app opens and in the background when iOS allows. For a fixed time: Shortcuts app › Automation › Time of Day › “Re-sign apps” action › Run Immediately. The VPN must be on (turn on “Connect On Demand”). If Apple asks for a code, a notification lets you know.";
 "Les apps déjà installées avec continuent de marcher jusqu'à l'expiration de leur profil. Elles seront ensuite re-signées avec ton identifiant Apple." = "Apps already installed with it keep working until their profile expires. They will then be re-signed with your Apple ID.";
 "Les apps déjà signées sur l'iPhone (Sideloadly, AltStore, certificat…) sont ajoutées à Mes apps avec leur date d'expiration. Pour les re-signer, ajoute leur IPA depuis le détail de l'app. Le VPN doit être allumé." = "Apps already signed on the iPhone (Sideloadly, AltStore, certificate…) are added to My apps with their expiration date. To re-sign them, add their IPA from the app's details. The VPN must be on.";
@@ -773,3 +773,10 @@
 "Essayer sans Wi‑Fi" = "Try without Wi‑Fi";
 "Essai avec Clash Mi. Coupe le Wi‑Fi, allume le VPN, puis touche « Tester la connexion à l'iPhone ». Si ça échoue : VPN allumé, active le mode Avion quelques secondes, désactive-le, puis réessaie. Éteint, Solo demande le Wi‑Fi comme avant." = "Trial with Clash Mi. Turn Wi‑Fi off, turn the VPN on, then tap “Test the connection to the iPhone”. If it fails: with the VPN on, turn on Airplane Mode for a few seconds, turn it off, then try again. When off, Solo requires Wi‑Fi as before.";
 "VPN" = "VPN";
+"Découvrir" = "Discover";
+"Bibliothèque" = "Library";
+"Rechercher" = "Search";
+"Choix des sources" = "Picked by sources";
+"Sources" = "Sources";
+"%lld apps" = "%lld apps";
+"Gérer les sources et les mises à jour" = "Manage sources and updates";

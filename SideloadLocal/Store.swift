@@ -4,9 +4,21 @@ import SwiftUI
 struct RemoteIcon: View {
     let url: URL?
     let size: CGFloat
+    @State private var loaded: UIImage?
+    @State private var loadedURL: URL?
+
+    private var image: UIImage? { url.flatMap { loadedURL == $0 ? loaded : RemoteIconCache.cached($0) } }
 
     var body: some View {
-        AsyncImage(url: url) { $0.resizable().scaledToFill() } placeholder: { Color(.secondarySystemFill) }
+        ZStack {
+            Color(.secondarySystemFill)
+            if let image { Image(uiImage: image).resizable().scaledToFill() }
+        }
+            .task(id: url) {
+                guard let url, let image = await RemoteIconCache.load(url) else { return }
+                loaded = image
+                loadedURL = url
+            }
             .frame(width: size, height: size)
             .clipShape(RoundedRectangle(cornerRadius: size * 0.225, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: size * 0.225, style: .continuous).stroke(Color.primary.opacity(0.08), lineWidth: 0.5))
@@ -23,6 +35,10 @@ struct StoreApp: Identifiable, Hashable {
     let featured: Bool
 
     var date: Date? { app.versions.first?.date }
+    /// « Auteur 1.2.0 »
+    var caption: String {
+        [app.developer.isEmpty ? sourceName : app.developer, app.versions.first?.version ?? ""].filter { !$0.isEmpty }.joined(separator: " ")
+    }
 
     func matches(_ query: String) -> Bool {
         [app.name, app.developer, app.subtitle, app.bundleID, app.about].contains { $0.localizedStandardContains(query) }
@@ -80,11 +96,34 @@ final class StoreModel: ObservableObject {
 }
 
 enum StoreCategory {
+    /// Ordre des onglets du Store.
+    static let order = ["social", "entertainment", "photo-video", "games", "utilities", "lifestyle", "developer", ""]
+
+    static func color(_ id: String) -> Color {
+        switch id {
+        case "social": return Color(red: 0.72, green: 0.20, blue: 0.62)
+        case "entertainment": return Color(red: 0.90, green: 0.20, blue: 0.24)
+        case "photo-video": return Color(red: 0.95, green: 0.55, blue: 0.10)
+        case "games": return Color(red: 0.42, green: 0.30, blue: 0.98)
+        case "utilities": return Color(red: 0.10, green: 0.52, blue: 0.96)
+        case "lifestyle": return Color(red: 0.16, green: 0.68, blue: 0.38)
+        case "developer": return Color(red: 0.05, green: 0.62, blue: 0.68)
+        default: return Color(red: 0.45, green: 0.48, blue: 0.56)
+        }
+    }
+
+    /// Couleur d'une source, « #1DB954 » ou « 1DB954 ».
+    static func hex(_ text: String) -> Color? {
+        let digits = text.trimmingCharacters(in: CharacterSet(charactersIn: "# "))
+        guard digits.count == 6, let value = UInt32(digits, radix: 16) else { return nil }
+        return Color(red: Double(value >> 16 & 0xFF) / 255, green: Double(value >> 8 & 0xFF) / 255, blue: Double(value & 0xFF) / 255)
+    }
+
     /// Nom et symbole des catégories du format AltStore.
     static func info(_ id: String) -> (name: String, symbol: String) {
         switch id {
         case "games": return (String(localized: "Jeux"), "gamecontroller.fill")
-        case "social": return (String(localized: "Réseaux sociaux"), "bubble.left.and.bubble.right.fill")
+        case "social": return (String(localized: "Réseaux sociaux"), "person.2.fill")
         case "entertainment": return (String(localized: "Divertissement"), "play.tv.fill")
         case "photo-video": return (String(localized: "Photo et vidéo"), "camera.fill")
         case "utilities": return (String(localized: "Utilitaires"), "wrench.and.screwdriver.fill")
@@ -137,148 +176,7 @@ private struct StoreListView: View {
     }
 }
 
-// MARK: - Accueil du Store
-
-struct StoreView: View {
-    @EnvironmentObject private var model: AppModel
-    @ObservedObject private var store = StoreModel.shared
-    @ObservedObject private var downloads = DownloadManager.shared
-    @State private var query = ""
-    @State private var adding = false
-
-    private var featured: [StoreApp] {
-        let chosen = store.apps.filter(\.featured)
-        return Array((chosen.isEmpty ? store.apps.filter { !$0.app.screenshots.isEmpty } : chosen).prefix(10))
-    }
-    private var recent: [StoreApp] {
-        Array(store.apps.filter { $0.date != nil }.sorted { ($0.date ?? .distantPast) > ($1.date ?? .distantPast) }.prefix(10))
-    }
-    private var categories: [String] {
-        Array(Set(store.apps.map(\.app.category))).sorted { StoreCategory.info($0).name < StoreCategory.info($1).name }
-    }
-
-    var body: some View {
-        NavigationStack {
-            List {
-                if query.isEmpty { home } else { results }
-            }
-            .navigationTitle("Store")
-            .homeButton()
-            .searchable(text: $query, prompt: "Apps, développeurs")
-            .navigationDestination(for: StoreRoute.self) { StoreRouteView(route: $0) }
-            .modifier(AddSourceSheet(isPresented: $adding))
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button { adding = true } label: { Image(systemName: "plus") }.accessibilityLabel("Ajouter une source")
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    NavigationLink(value: StoreRoute.downloads) {
-                        Image(systemName: downloads.active.isEmpty ? "arrow.down.circle" : "arrow.down.circle.fill")
-                    }
-                    .accessibilityLabel("Téléchargements")
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    NavigationLink(value: StoreRoute.sources) { Image(systemName: "shippingbox") }.accessibilityLabel("Mes sources")
-                }
-            }
-            .task(id: SourceStore.userSources) { await store.load() }
-            // Retour de « Mes sources » : une source a pu être ajoutée.
-            .onAppear { Task { await store.load() } }
-            .refreshable {
-                await store.load(force: true)
-                await model.checkAppUpdates(manual: true)
-            }
-        }
-    }
-
-    @ViewBuilder private var results: some View {
-        let found = store.apps.filter { $0.matches(query) }
-        if found.isEmpty { ContentUnavailableView.search(text: query) }
-        ForEach(found) { StoreRow(item: $0) }
-    }
-
-    @ViewBuilder private var home: some View {
-        if !model.appsWithUpdates.isEmpty {
-            Section {
-                NavigationLink(value: StoreRoute.sources) {
-                    HStack {
-                        Label("Mises à jour des apps", systemImage: "arrow.down.app")
-                        Spacer()
-                        Text("\(model.appsWithUpdates.count)").foregroundStyle(.secondary)
-                    }
-                }
-                UpdateAllButton()
-            }
-        }
-        if store.apps.isEmpty {
-            Section {
-                if store.loading {
-                    HStack { ProgressView(); Text("Lecture des sources…").foregroundStyle(.secondary) }
-                } else {
-                    VStack(spacing: 10) {
-                        Image(systemName: "bag").font(.largeTitle).foregroundStyle(.secondary)
-                        Text(SourceStore.userSources.isEmpty ? "Ajoute une source pour remplir le Store." : "Aucune app dans tes sources.").font(.headline)
-                        Text("Une source est un lien AltStore ou SideStore (.json) qui donne une liste d'apps.").font(.caption).foregroundStyle(.secondary)
-                        Button("Ajouter une source") { adding = true }.buttonStyle(.borderedProminent)
-                    }
-                    .multilineTextAlignment(.center)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 12)
-                }
-            }
-        }
-        if !store.failed.isEmpty {
-            Label("Sources injoignables : \(store.failed.joined(separator: ", "))", systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(.orange)
-        }
-        if !featured.isEmpty {
-            Section("À la une") {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    LazyHStack(spacing: 14) { ForEach(featured) { FeaturedCard(item: $0) } }.padding(.horizontal, 16)
-                }
-                .frame(height: 214)
-                .listRowInsets(EdgeInsets(top: 10, leading: 0, bottom: 10, trailing: 0))
-            }
-        }
-        if !recent.isEmpty { Section("Nouveautés") { ForEach(recent.prefix(5)) { StoreRow(item: $0) } } }
-        if categories.count > 1 {
-            Section("Catégories") {
-                ForEach(categories, id: \.self) { id in
-                    NavigationLink(value: StoreRoute.category(id)) { Label(StoreCategory.info(id).name, systemImage: StoreCategory.info(id).symbol) }
-                }
-            }
-        }
-        if !store.apps.isEmpty {
-            Section {
-                NavigationLink(value: StoreRoute.all) {
-                    HStack { Text("Toutes les apps"); Spacer(); Text("\(store.apps.count)").foregroundStyle(.secondary) }
-                }
-            }
-        }
-    }
-}
-
-private struct FeaturedCard: View {
-    let item: StoreApp
-
-    var body: some View {
-        NavigationLink(value: StoreRoute.app(item)) {
-            VStack(alignment: .leading, spacing: 10) {
-                AsyncImage(url: item.app.screenshots.first ?? item.app.iconURL) { $0.resizable().scaledToFill() } placeholder: { Color(.tertiarySystemFill) }
-                    .frame(width: 260, height: 146)
-                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                HStack(spacing: 10) {
-                    RemoteIcon(url: item.app.iconURL, size: 40)
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(item.app.name).font(.subheadline.bold()).lineLimit(1)
-                        Text(item.app.subtitle.isEmpty ? item.sourceName : item.app.subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                    }
-                }
-            }
-            .frame(width: 260, alignment: .leading)
-        }
-        .buttonStyle(.plain)
-    }
-}
+// MARK: - Lignes (l'accueil du Store est dans Discover.swift)
 
 struct StoreRow: View {
     let item: StoreApp
@@ -327,7 +225,7 @@ struct GetButton: View {
             }
         } else {
             Button("Obtenir") { if let v = item.app.versions.first { downloads.add(item.app, version: v, sourceURL: item.link) } }
-                .buttonStyle(.bordered).buttonBorderShape(.capsule).controlSize(.small).fontWeight(.bold)
+                .buttonStyle(.bordered).buttonBorderShape(.capsule).tint(.primary).fontWeight(.semibold)
         }
     }
 }

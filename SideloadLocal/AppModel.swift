@@ -185,7 +185,10 @@ final class AppModel: ObservableObject {
     /// Message après une action de l'écran d'une app (JIT, données…).
     @Published var toolMessage: String?
     @Published var prompt: Prompt?
-    @Published var tab = 0
+    /// Onglet du Sideload : 0 bibliothèque, 3 Store, 4 recherche.
+    @Published var tab = 3
+    /// Compte ou réglages, ouverts depuis la bibliothèque.
+    @Published var sidePanel: SidePanel?
     @Published private(set) var loginError: String?
     /// Certificats importés (.p12 + .mobileprovision).
     @Published private(set) var importedCertificates: [ImportedCertificate] = CertificateStore.load()
@@ -1147,7 +1150,8 @@ final class AppModel: ObservableObject {
     func ensureLoggedIn() async throws {
         if loggedIn { return }
         guard let stored = Credentials.email, let password = Credentials.password(for: stored) else {
-            tab = 1
+            tab = 0
+            sidePanel = .account
             throw EngineError(message: "Connecte-toi d'abord à ton identifiant Apple.")
         }
         let email = Self.normalize(stored)
@@ -1230,7 +1234,7 @@ final class AppModel: ObservableObject {
             append("→ Apple refuse l'identifiant ou le mot de passe. Vérifie le mot de passe (pas un mot de passe d'app) et l'adresse e-mail complète.")
             loggedIn = false
         } else if text.contains("Connexion à l'identifiant Apple") {
-            append("→ Vérifie l'identifiant et le mot de passe dans l'onglet Compte.")
+            append("→ Vérifie l'identifiant et le mot de passe dans Compte.")
             loggedIn = false
         } else if text.contains("maximum number of installed apps") {
             append("→ Compte gratuit : 3 apps installées au maximum sur l'iPhone. Supprime de l'écran d'accueil une app installée avec ce compte, puis réessaie.")

@@ -188,6 +188,8 @@ enum SourceClient {
         var screenshots: [URL] = []
         /// iOS minimum de la dernière version.
         var minimumOS: String?
+        /// Couleur choisie par la source (« #RRGGBB »).
+        var tint: String?
     }
 
     struct Catalog {
@@ -232,7 +234,8 @@ enum SourceClient {
                               subtitle: app["subtitle"] as? String ?? (app["localizedDescription"] as? String ?? ""),
                               iconURL: (app["iconURL"] as? String).flatMap(URL.init(string:)), versions: versions,
                               about: about, category: (app["category"] as? String ?? "").lowercased(), screenshots: screenshots(app),
-                              minimumOS: (app["versions"] as? [[String: Any]])?.first?["minOSVersion"] as? String ?? app["minOSVersion"] as? String)
+                              minimumOS: (app["versions"] as? [[String: Any]])?.first?["minOSVersion"] as? String ?? app["minOSVersion"] as? String,
+                              tint: app["tintColor"] as? String)
         }
         return Catalog(name: name, apps: apps, featured: root["featuredApps"] as? [String] ?? [])
     }

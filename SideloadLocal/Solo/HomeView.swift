@@ -29,17 +29,26 @@ struct SoloRoot: View {
     }
 }
 
-/// Module Sideload : apps, Store, compte et réglages.
+/// Module Sideload : le Store, la bibliothèque et la recherche.
 struct SideloadModule: View {
     @EnvironmentObject private var model: AppModel
 
     var body: some View {
-        TabView(selection: $model.tab) {
-            AppsView().tabItem { Label("Apps", systemImage: "square.stack.3d.up") }.tag(0)
-            StoreView().tabItem { Label("Store", systemImage: "bag") }.tag(3)
-                .badge(model.appsWithUpdates.count)
-            AccountView().tabItem { Label("Compte", systemImage: "person.crop.circle") }.tag(1)
-            SideloadSettingsView().tabItem { Label("Réglages", systemImage: "gearshape") }.tag(2)
+        if #available(iOS 18.0, *) {
+            // Avec iOS 26, la recherche devient un bouton rond à part.
+            TabView(selection: $model.tab) {
+                Tab("Découvrir", systemImage: "square.grid.2x2.fill", value: 3) { StoreView() }
+                    .badge(model.appsWithUpdates.count)
+                Tab("Bibliothèque", systemImage: "square.stack.3d.up.fill", value: 0) { AppsView() }
+                Tab(value: 4, role: .search) { StoreSearchView() }
+            }
+        } else {
+            TabView(selection: $model.tab) {
+                StoreView().tabItem { Label("Découvrir", systemImage: "square.grid.2x2.fill") }.tag(3)
+                    .badge(model.appsWithUpdates.count)
+                AppsView().tabItem { Label("Bibliothèque", systemImage: "square.stack.3d.up.fill") }.tag(0)
+                StoreSearchView().tabItem { Label("Rechercher", systemImage: "magnifyingglass") }.tag(4)
+            }
         }
     }
 }

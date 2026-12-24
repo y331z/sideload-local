@@ -38,6 +38,7 @@ struct SoloApp: App {
             } message: { Text(model.linkMessage ?? "") }
             .onOpenURL { url in
                 guard url.pathExtension.lowercased() == "ipa" else { return }
+                model.tab = 0
                 SoloModel.shared.open(.tool(.sideload))
                 model.importIPA(url)
             }
@@ -140,7 +141,7 @@ struct SoloShortcuts: AppShortcutsProvider {
 
 // MARK: - Apps
 
-/// Ce que le sélecteur de fichiers de l'onglet Apps doit importer.
+/// Ce que le sélecteur de fichiers de la bibliothèque doit importer.
 enum AppsImport {
     case ipa, folder, attach(SideloadedApp)
 }
@@ -219,22 +220,32 @@ struct AppsView: View {
                     .disabled(model.isBusy)
                 }
             }
-            .navigationTitle("Sideload")
+            .navigationTitle("Bibliothèque")
+            .navigationDestination(item: $model.sidePanel) { panel in
+                switch panel {
+                case .account: AccountView()
+                case .settings: SideloadSettingsView()
+                }
+            }
             .homeButton()
             .refreshable {
                 await model.scanIPAs()
                 await model.detectInstalledApps(manual: true)
             }
             .toolbar {
-                Menu {
-                    Button { open(.ipa) } label: { Label("Ajouter une IPA…", systemImage: "doc.badge.plus") }
-                    Button { askingLink = true } label: { Label("Ajouter depuis un lien…", systemImage: "link.badge.plus") }
-                    Button { open(.folder) } label: { Label("Chercher les IPA dans un dossier…", systemImage: "folder.badge.plus") }
-                    Button { Task { await model.detectInstalledApps(manual: true) } } label: {
-                        Label("Détecter les apps signées de l'iPhone", systemImage: "iphone.and.arrow.forward")
-                    }
-                } label: { Image(systemName: "plus") }
-                .disabled(model.isBusy)
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    Button { model.sidePanel = .account } label: { Image(systemName: "person.crop.circle") }.accessibilityLabel("Compte")
+                    Button { model.sidePanel = .settings } label: { Image(systemName: "gearshape") }.accessibilityLabel("Réglages")
+                    Menu {
+                        Button { open(.ipa) } label: { Label("Ajouter une IPA…", systemImage: "doc.badge.plus") }
+                        Button { askingLink = true } label: { Label("Ajouter depuis un lien…", systemImage: "link.badge.plus") }
+                        Button { open(.folder) } label: { Label("Chercher les IPA dans un dossier…", systemImage: "folder.badge.plus") }
+                        Button { Task { await model.detectInstalledApps(manual: true) } } label: {
+                            Label("Détecter les apps signées de l'iPhone", systemImage: "iphone.and.arrow.forward")
+                        }
+                    } label: { Image(systemName: "plus") }
+                    .disabled(model.isBusy)
+                }
             }
             .alert("Ajouter depuis un lien", isPresented: $askingLink) {
                 TextField("github.com/… ou lien .ipa / source", text: $link)
@@ -546,32 +557,29 @@ struct AccountView: View {
     @EnvironmentObject private var model: AppModel
 
     var body: some View {
-        NavigationStack {
-            Form {
-                SigningSection()
-                if let id = model.appleID {
-                    Section {
-                        LabeledContent("Identifiant Apple", value: id)
-                        LabeledContent("État", value: model.loggedIn ? "Connecté" : "Connexion au prochain envoi")
-                        Button("Oublier cet identifiant", role: .destructive) { model.logout() }
-                    } footer: { InfoNote {
-                        Text("Le mot de passe est gardé uniquement dans le trousseau de cet iPhone, pour re-signer les apps sans le retaper.")
-                    } }
-                    AccountsSection()
-                    Section("Compte développeur") {
-                        NavigationLink { AppIDsView() } label: { Label("Identifiants d'app", systemImage: "number.square") }
-                        NavigationLink { CertificatesView() } label: { Label("Certificats", systemImage: "checkmark.seal") }
-                    }
-                } else {
-                    LoginForm()
-                }
+        Form {
+            SigningSection()
+            if let id = model.appleID {
                 Section {
-                    NavigationLink("Journal (diagnostic)") { JournalView() }
+                    LabeledContent("Identifiant Apple", value: id)
+                    LabeledContent("État", value: model.loggedIn ? "Connecté" : "Connexion au prochain envoi")
+                    Button("Oublier cet identifiant", role: .destructive) { model.logout() }
+                } footer: { InfoNote {
+                    Text("Le mot de passe est gardé uniquement dans le trousseau de cet iPhone, pour re-signer les apps sans le retaper.")
+                } }
+                AccountsSection()
+                Section("Compte développeur") {
+                    NavigationLink { AppIDsView() } label: { Label("Identifiants d'app", systemImage: "number.square") }
+                    NavigationLink { CertificatesView() } label: { Label("Certificats", systemImage: "checkmark.seal") }
                 }
+            } else {
+                LoginForm()
             }
-            .navigationTitle("Compte")
-            .homeButton()
+            Section {
+                NavigationLink("Journal (diagnostic)") { JournalView() }
+            }
         }
+        .navigationTitle("Compte")
     }
 }
 
@@ -772,64 +780,61 @@ struct SideloadSettingsView: View {
     @EnvironmentObject private var model: AppModel
 
     var body: some View {
-        NavigationStack {
-            Form {
-                InstallMethodSection()
-                Section {
-                    Toggle("Re-signer automatiquement", isOn: $model.autoRefresh)
-                        .onChange(of: model.autoRefresh) { _, on in if on { model.requestNotifications() } }
-                    Stepper(value: $model.refreshDaysBefore, in: 1...6) {
-                        LabeledContent("Quand", value: model.refreshDaysBefore == 1 ? "la veille de l'expiration" : "\(model.refreshDaysBefore) jours avant")
-                    }
-                    if let next = model.nextAutoRefresh {
-                        LabeledContent("Prochaine", value: next <= Date() ? "dès que possible" : next.formatted(date: .abbreviated, time: .shortened))
-                    }
-                    Button("Re-signer maintenant ce qui expire bientôt") {
-                        Task { await model.autoRefreshNow(.manual) }
-                    }
-                    .disabled(model.isBusy)
-                    if !model.lastAutoSummary.isEmpty {
-                        Text(model.lastAutoSummary).font(.caption).foregroundStyle(.secondary)
-                    }
-                } header: {
-                    Text("Re-signature automatique")
-                } footer: { InfoNote {
-                    Text("Les apps (puis Solo lui-même) sont re-signées à l'ouverture de l'app et en arrière-plan quand iOS le permet. Pour une heure fixe : app Raccourcis › Automatisation › Heure de la journée › action « Re-signer les apps » › Exécuter immédiatement. Le VPN doit être allumé (active « Connexion à la demande »). Si Apple demande un code, une notification te prévient.")
-                } }
-                Section {
-                    LabeledContent("Serveur anisette") {
-                        TextField("https://ani.iloader.app", text: $model.anisetteURL)
-                            .keyboardType(.URL)
-                            .textInputAutocapitalization(.never)
-                            .multilineTextAlignment(.trailing)
-                    }
-                    NavigationLink { AnisetteServersView() } label: { Label("Choisir un serveur", systemImage: "server.rack") }
-                } header: {
-                    Text("Connexion à Apple")
-                } footer: { InfoNote {
-                    Text("Le serveur anisette fournit les identifiants de « machine » demandés par Apple à la connexion ; il ne reçoit jamais ton mot de passe. Changement pris en compte en quittant cet onglet.")
-                } }
-                Section {
-                    LabeledContent("Solo", value: "Fichiers › Sur mon iPhone")
-                    ForEach(Array(model.ipaFolders.enumerated()), id: \.offset) { _, folder in
-                        Label(folder.lastPathComponent, systemImage: "folder")
-                    }
-                    .onDelete { $0.forEach(model.removeIPAFolder(at:)) }
-                } header: {
-                    Text("Dossiers où chercher les IPA")
-                } footer: { InfoNote {
-                    Text("Les .ipa de ces dossiers s'affichent dans l'onglet Apps avec « Installer » et « Signer ». Ajoute un dossier (Téléchargements…) avec le bouton + de l'onglet Apps ; glisse vers la gauche pour en retirer un.")
-                } }
-                Section {
-                    Button { SoloModel.shared.open(.settings) } label: { Label("Réglages de Solo", systemImage: "gearshape") }
-                } footer: {
-                    Text("Appairage, connexion à l'iPhone, apparence, mises à jour et sauvegarde.")
+        Form {
+            InstallMethodSection()
+            Section {
+                Toggle("Re-signer automatiquement", isOn: $model.autoRefresh)
+                    .onChange(of: model.autoRefresh) { _, on in if on { model.requestNotifications() } }
+                Stepper(value: $model.refreshDaysBefore, in: 1...6) {
+                    LabeledContent("Quand", value: model.refreshDaysBefore == 1 ? "la veille de l'expiration" : "\(model.refreshDaysBefore) jours avant")
                 }
+                if let next = model.nextAutoRefresh {
+                    LabeledContent("Prochaine", value: next <= Date() ? "dès que possible" : next.formatted(date: .abbreviated, time: .shortened))
+                }
+                Button("Re-signer maintenant ce qui expire bientôt") {
+                    Task { await model.autoRefreshNow(.manual) }
+                }
+                .disabled(model.isBusy)
+                if !model.lastAutoSummary.isEmpty {
+                    Text(model.lastAutoSummary).font(.caption).foregroundStyle(.secondary)
+                }
+            } header: {
+                Text("Re-signature automatique")
+            } footer: { InfoNote {
+                Text("Les apps (puis Solo lui-même) sont re-signées à l'ouverture de l'app et en arrière-plan quand iOS le permet. Pour une heure fixe : app Raccourcis › Automatisation › Heure de la journée › action « Re-signer les apps » › Exécuter immédiatement. Le VPN doit être allumé (active « Connexion à la demande »). Si Apple demande un code, une notification te prévient.")
+            } }
+            Section {
+                LabeledContent("Serveur anisette") {
+                    TextField("https://ani.iloader.app", text: $model.anisetteURL)
+                        .keyboardType(.URL)
+                        .textInputAutocapitalization(.never)
+                        .multilineTextAlignment(.trailing)
+                }
+                NavigationLink { AnisetteServersView() } label: { Label("Choisir un serveur", systemImage: "server.rack") }
+            } header: {
+                Text("Connexion à Apple")
+            } footer: { InfoNote {
+                Text("Le serveur anisette fournit les identifiants de « machine » demandés par Apple à la connexion ; il ne reçoit jamais ton mot de passe. Changement pris en compte en quittant cet onglet.")
+            } }
+            Section {
+                LabeledContent("Solo", value: "Fichiers › Sur mon iPhone")
+                ForEach(Array(model.ipaFolders.enumerated()), id: \.offset) { _, folder in
+                    Label(folder.lastPathComponent, systemImage: "folder")
+                }
+                .onDelete { $0.forEach(model.removeIPAFolder(at:)) }
+            } header: {
+                Text("Dossiers où chercher les IPA")
+            } footer: { InfoNote {
+                Text("Les .ipa de ces dossiers s'affichent dans la bibliothèque avec « Installer » et « Signer ». Ajoute un dossier (Téléchargements…) avec le bouton + de la bibliothèque ; glisse vers la gauche pour en retirer un.")
+            } }
+            Section {
+                Button { SoloModel.shared.open(.settings) } label: { Label("Réglages de Solo", systemImage: "gearshape") }
+            } footer: {
+                Text("Appairage, connexion à l'iPhone, apparence, mises à jour et sauvegarde.")
             }
-            .navigationTitle("Réglages")
-            .homeButton()
-            .onDisappear { model.saveSettings() }
         }
+        .navigationTitle("Réglages")
+        .onDisappear { model.saveSettings() }
     }
 }
 

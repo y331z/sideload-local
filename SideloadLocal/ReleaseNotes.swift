@@ -11,6 +11,11 @@ struct ReleaseNote: Identifiable {
 
 enum ReleaseNotes {
     static let all: [ReleaseNote] = [
+        ReleaseNote(version: "3.2.0",
+                    new: ["Nouvelle interface du Sideload : un Store avec les catégories en onglets, les apps à la une et les nouveautés.",
+                          "En bas : Découvrir, Bibliothèque (tes apps) et la recherche. Le compte et les réglages sont en haut de la bibliothèque.",
+                          "Tes sources sont dans le Store, à côté du titre."],
+                    fixes: ["Les icônes du Store ne clignotent plus en changeant de catégorie."]),
         ReleaseNote(version: "3.1.3",
                     new: ["Essai sans Wi‑Fi avec le VPN Clash Mi : Sideload et GPS ne sont plus bloqués en données mobiles. Pour revenir à « Wi‑Fi requis » : Réglages › État de la connexion.",
                           "« Pour commencer » explique comment installer Clash Mi, à la place de LocalDevVPN."],

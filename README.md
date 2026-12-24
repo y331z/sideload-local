@@ -156,6 +156,12 @@ Structure :
 
 ## Nouveautés
 
+### 3.2.0
+
+- **Nouvelle interface du Sideload** : un Store avec les catégories en onglets, les apps à la une et les nouveautés ; tes sources sont juste à côté du titre.
+- En bas : **Découvrir**, **Bibliothèque** (tes apps) et la **recherche**. Le compte et les réglages sont en haut de la bibliothèque.
+- Les icônes du Store ne clignotent plus en changeant de catégorie.
+
 ### 3.1.3
 
 - **Essai sans Wi‑Fi avec Clash Mi** : le Sideload et le GPS ne sont plus bloqués en données mobiles. Réglages › État de la connexion › « Essayer sans Wi‑Fi » permet de revenir à « Wi‑Fi requis ».
