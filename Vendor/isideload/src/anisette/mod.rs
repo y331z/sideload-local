@@ -183,6 +183,18 @@ impl AnisetteDataGenerator {
         }
     }
 
+    /// Solo : abandonne l'identité d'appareil actuelle et en crée une autre.
+    pub async fn renew_identity(&mut self, gs: &Arc<GrandSlam>) -> Result<(), Report> {
+        self.data = None;
+        self.provider.write().await.provision(gs, true).await
+    }
+
+    /// Solo : efface l'identité gardée, pour ne pas la reprendre à la prochaine connexion.
+    pub async fn forget_identity(&mut self) {
+        self.data = None;
+        let _ = self.provider.read().await.reset_anisette_state();
+    }
+
     pub async fn get_client_info(&self) -> Result<AnisetteClientInfo, Report> {
         let provider = self.provider.read().await;
         provider.get_client_info().await

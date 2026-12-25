@@ -541,7 +541,7 @@ final class AppModel: ObservableObject {
             clearAccountData()
             loginError = nil
         } catch {
-            loginError = error.localizedDescription
+            loginError = Self.loginProblem(error)
             report(error)
         }
     }
@@ -587,10 +587,45 @@ final class AppModel: ObservableObject {
         return list[(i + 1) % list.count]
     }
 
+    /// Erreur de connexion en clair ; le détail technique reste dans le journal.
+    static func loginProblem(_ error: Error) -> String {
+        let text = error.localizedDescription
+        if text.contains("-29004") {
+            return String(localized: "Apple refuse pour l'instant l'appareil présenté par Solo (erreur -29004). Ton compte, ton mot de passe et le VPN ne sont pas en cause. Réessaie dans une heure ou deux.")
+        }
+        if text.contains("-20970") {
+            return String(localized: "Apple refuse cette connexion (erreur -20970). Vérifie l'adresse e-mail, puis cherche une mise à jour de Solo.")
+        }
+        if text.contains("-22406") { return String(localized: "Apple refuse cet identifiant ou ce mot de passe.") }
+        return text
+    }
+
     func signIn(email: String, password: String) async throws {
         step = "Connexion à l'identifiant Apple…"
         append("Connexion de \(Self.censor(email))…")
-        try await engine.login(email: email, password: password, prompts: makePrompts())
+        // Apple refuse beaucoup de nouveaux appareils depuis décembre 2026 : le cœur en essaie plusieurs.
+        let patience = Task { @MainActor in
+            try? await Task.sleep(for: .seconds(8))
+            if !Task.isCancelled { step = String(localized: "Apple vérifie l'appareil : jusqu'à 2 minutes, garde Solo ouverte…") }
+        }
+        defer { patience.cancel() }
+        do {
+            try await engine.login(email: email, password: password, prompts: makePrompts())
+        } catch let refusal where refusal.localizedDescription.contains("-29004") {
+            // Tous refusés sur ce serveur : un deuxième, puis on garde celui qui a marché.
+            let first = anisetteURL
+            anisetteURL = AnisetteServersView.known.first { $0 != first } ?? first
+            append("Apple refuse les appareils proposés : nouvel essai avec \(anisetteURL)…")
+            engine = makeEngine()
+            do {
+                try await engine.login(email: email, password: password, prompts: makePrompts())
+                UserDefaults.standard.set(anisetteURL, forKey: "anisette")
+            } catch {
+                anisetteURL = first
+                engine = makeEngine()
+                throw error
+            }
+        }
         loggedIn = true
         append("Connecté.")
     }
@@ -1223,6 +1258,9 @@ final class AppModel: ObservableObject {
             loggedIn = false
         } else if text.contains("Vérification de l'appairage") {
             append("→ L'iPhone ne fait plus confiance à ce fichier d'appairage (réinitialisation, mise à jour, autre ordinateur). Recrée-le : Réglages › Relier cet iPhone (iOS 27 ou plus), ou avec gpslocal-pair sur un Mac ou un PC.")
+        } else if text.contains("-29004") {
+            append("→ " + Self.loginProblem(error))
+            loggedIn = false
         } else if text.contains("-20970") || text.contains("-22406") {
             append("→ Apple refuse l'identifiant ou le mot de passe. Vérifie le mot de passe (pas un mot de passe d'app) et l'adresse e-mail complète.")
             loggedIn = false

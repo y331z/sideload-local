@@ -25,6 +25,27 @@ use sha2::{Digest, Sha256};
 use srp::{ClientVerifier, groups::G2048};
 use tracing::{debug, info, warn};
 
+/// Solo : identités d'appareil essayées sur un serveur anisette, environ 4 secondes chacune.
+const MAX_IDENTITIES: u32 = 20;
+
+/// Solo : depuis le 25 décembre 2026, Apple répond -20970 aux demandes qui ne nomment pas leur app.
+/// Constat et mesures : SideInstaller, de FrizzleM (github.com/FrizzleM/SideInstaller).
+fn app_headers() -> HeaderMap {
+    let mut headers = HeaderMap::new();
+    headers.insert("X-Apple-I-Client-Bundle-Id", HeaderValue::from_static("local.sideloadlocal.app"));
+    headers.insert("X-Apple-Client-App-Name", HeaderValue::from_static("Solo"));
+    headers
+}
+
+/// Apple refuse l'identité d'appareil elle-même, pas le compte.
+fn identity_refused(response: &Dictionary) -> bool {
+    let status = response
+        .get("Status")
+        .and_then(|v| v.as_dictionary())
+        .unwrap_or(response);
+    status.get("ec").and_then(|v| v.as_signed_integer()) == Some(-29004)
+}
+
 pub struct AppleAccount {
     pub email: String,
     pub spd: Option<plist::Dictionary>,
@@ -333,38 +354,56 @@ impl AppleAccount {
     }
 
     async fn login_inner(&mut self, password: &str) -> Result<LoginState, Report> {
-        let anisette_data = self
-            .anisette_generator
-            .get_anisette_data(self.grandslam_client.clone())
-            .await
-            .context("Failed to get anisette data for login")?;
-
         let gs_service_url = self.grandslam_client.get_url("gsService")?;
         debug!("GrandSlam service URL: {}", gs_service_url);
-
-        let cpd = anisette_data.get_client_provided_data();
 
         let srp_client = srp::Client::<G2048, Sha256>::new_with_options(false);
         let a: Vec<u8> = (0..32).map(|_| rand::random::<u8>()).collect();
         let a_pub = srp_client.compute_public_ephemeral(&a);
 
-        let mut raw_response = self
-            .send_init_request(&gs_service_url, &cpd, &a_pub)
-            .await?;
-
-        if let Some(sim) = resync_sim(&raw_response) {
-            debug!("Anisette resync required (hsc 434); syncing then retrying init");
-            let fresh_anisette = self
+        // Solo : depuis le 20 décembre 2026, Apple refuse (-29004) la plupart des nouvelles
+        // identités d'appareil, avant même de regarder le compte, et ne revient jamais sur un
+        // refus. On en crée donc une autre, au lieu de réessayer la même.
+        let mut identity = 1;
+        let (raw_response, cpd) = loop {
+            let mut cpd = self
                 .anisette_generator
-                .resync(&sim)
+                .get_anisette_data(self.grandslam_client.clone())
                 .await
-                .context("Anisette resync failed")?;
-            let fresh_cpd = fresh_anisette.get_client_provided_data();
-            raw_response = self
-                .send_init_request(&gs_service_url, &fresh_cpd, &a_pub)
+                .context("Failed to get anisette data for login")?
+                .get_client_provided_data();
+            let mut raw_response = self
+                .send_init_request(&gs_service_url, &cpd, &a_pub)
+                .await?;
+
+            if let Some(sim) = resync_sim(&raw_response) {
+                debug!("Anisette resync required (hsc 434); syncing then retrying init");
+                // La suite de la connexion doit envoyer les données resynchronisées.
+                cpd = self
+                    .anisette_generator
+                    .resync(&sim)
+                    .await
+                    .context("Anisette resync failed")?
+                    .get_client_provided_data();
+                raw_response = self
+                    .send_init_request(&gs_service_url, &cpd, &a_pub)
+                    .await
+                    .context("Failed to send resynced init request")?;
+            }
+            if !identity_refused(&raw_response) {
+                break (raw_response, cpd);
+            }
+            if identity >= MAX_IDENTITIES {
+                self.anisette_generator.forget_identity().await;
+                break (raw_response, cpd);
+            }
+            identity += 1;
+            info!("Apple refuse cette identité d'appareil (-29004) : essai {identity} sur {MAX_IDENTITIES}");
+            self.anisette_generator
+                .renew_identity(&self.grandslam_client)
                 .await
-                .context("Failed to send resynced init request")?;
-        }
+                .context("Failed to create a new anisette identity")?;
+        };
         let response = raw_response
             .check_grandslam_error()
             .context("GrandSlam error during initial login request")?;
@@ -427,7 +466,7 @@ impl AppleAccount {
 
         debug!("Sending proof login request");
 
-        let mut close_headers = HeaderMap::new();
+        let mut close_headers = app_headers();
         close_headers.insert("Connection", HeaderValue::from_static("close"));
 
         let response2 = self
@@ -638,7 +677,7 @@ impl AppleAccount {
 
         Ok(self
             .grandslam_client
-            .plist_request(gs_service_url, &req1, None, self.err_429_retries)
+            .plist_request(gs_service_url, &req1, Some(app_headers()), self.err_429_retries)
             .await
             .context("Failed to send initial login request")?)
     }
@@ -740,5 +779,27 @@ fn censor_email(email: &str) -> String {
         }
     } else {
         "***".to_string()
+    }
+}
+
+#[cfg(test)]
+mod solo_tests {
+    use super::*;
+
+    fn answer(code: i64) -> Dictionary {
+        let mut status = Dictionary::new();
+        status.insert("ec".into(), plist::Value::Integer(code.into()));
+        let mut response = Dictionary::new();
+        response.insert("Status".into(), plist::Value::Dictionary(status));
+        response
+    }
+
+    #[test]
+    fn seul_29004_change_d_identite() {
+        assert!(identity_refused(&answer(-29004)));
+        for code in [0, -20970, -22406, -22421] {
+            assert!(!identity_refused(&answer(code)), "{code}");
+        }
+        assert!(!identity_refused(&Dictionary::new()));
     }
 }

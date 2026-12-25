@@ -157,6 +157,11 @@ Structure :
 
 ## Nouveautés
 
+### 3.4.2
+
+- Connexion au compte Apple : depuis fin décembre 2026, Apple refuse la plupart des nouveaux appareils (erreur -29004) et les demandes sans nom d'app (-20970). Solo en essaie plusieurs, sur deux serveurs, et donne son nom. La première connexion peut prendre 2 minutes. Constats de [SideInstaller, par FrizzleM](https://github.com/FrizzleM/SideInstaller).
+- Les erreurs de connexion sont écrites en clair.
+
 ### 3.4.1
 
 - Corrigé : la 3.4.0 se fermait dès l'ouverture.
