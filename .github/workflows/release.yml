@@ -70,15 +70,6 @@ jobs:
           tail -60 build.log | sed 's/^/::notice title=Fin du journal::/' | tail -30
           exit 1
 
-      # Information seulement : compte inventé, pour savoir si Apple accepte l'appareil présenté par Solo.
-      - name: Réponse d'Apple à la connexion
-        continue-on-error: true
-        timeout-minutes: 9
-        run: |
-          cd core && cargo build --release --features cli --bin sl-test 2>&1 | tail -3
-          R=$(./target/release/sl-test identite | tail -1); echo "$R"; echo "::notice title=Connexion Apple::$R"
-          grep -cE "essai [0-9]+ sur" "$TMPDIR/sl-test.log" || true
-
       # La 3.4.0 se fermait dès l'ouverture : rien n'est publié sans avoir démarré pour de vrai.
       - name: Démarrage dans un simulateur d'iPhone
         run: |

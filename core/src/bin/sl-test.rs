@@ -40,20 +40,6 @@ async fn main() {
         let _ = std::fs::remove_dir_all(dir);
         return;
     }
-    // sl-test identite [serveur] : Apple accepte-t-il l'appareil présenté par Solo ? Compte inventé et mot de
-    // passe bidon : une réponse sur le compte (tout sauf -29004 et -20970) veut dire oui.
-    if args.get(1).map(String::as_str) == Some("identite") {
-        let dir = std::env::temp_dir().join(format!("sl-identite-{}", std::process::id()));
-        let mut engine = Engine::new(dir.clone(), args.get(2).cloned());
-        let email = format!("solo-essai-{}@example.com", std::process::id());
-        let start = std::time::Instant::now();
-        let result = engine.login(&email, "mot-de-passe-bidon", async |_| Err(rootcause::report!("pas de code").into())).await;
-        let text = result.err().unwrap_or_else(|| "connecté".into());
-        let answer = text.lines().rev().find(|l| l.contains("Auth")).unwrap_or(&text);
-        println!("{} en {} s : {}", if text.contains("-29004") || text.contains("-20970") { "REFUSÉ" } else { "ACCEPTÉ" }, start.elapsed().as_secs(), answer.trim());
-        let _ = std::fs::remove_dir_all(dir);
-        return;
-    }
     // sl-test icone <ipa> <icone.png> : nom, identifiant et icône d'une IPA.
     if args.len() == 4 && args[1] == "icone" {
         match sideload_core::ipa_info(std::path::Path::new(&args[2])) {
