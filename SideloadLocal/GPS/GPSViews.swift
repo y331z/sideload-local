@@ -343,7 +343,7 @@ struct GPSStatusCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             if !model.hasPairing {
-                Button { SoloModel.shared.open(.settings) } label: {
+                Button { AppModel.shared.openSettings() } label: {
                     Label("Ajoute le fichier d'appairage pour commencer.", systemImage: "exclamationmark.triangle.fill")
                         .font(.callout)
                         .foregroundStyle(.orange)
@@ -547,7 +547,7 @@ struct GPSSettingsView: View {
                 Section {
                     Button { NetworkMonitor.openAppSettings() } label: { Label("Autorisations (réseau local, position)", systemImage: "lock.shield") }
                     NavigationLink { GPSLogView() } label: { Label("Journal du GPS", systemImage: "text.alignleft") }
-                    Button { SoloModel.shared.open(.settings) } label: { Label("Réglages de Solo", systemImage: "gearshape") }
+                    Button { AppModel.shared.openSettings() } label: { Label("Réglages de Solo", systemImage: "gearshape") }
                 } header: {
                     Text("Diagnostic")
                 }

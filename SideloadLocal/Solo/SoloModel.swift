@@ -6,8 +6,6 @@ enum SoloTool: String, CaseIterable, Identifiable, Hashable {
     case sideload, gps, codes, authenticator, photos, network, device, text
 
     var id: String { rawValue }
-    /// Réglage « Ouvrir au lancement ».
-    static let startKey = "startTool"
     /// Apps comprises dans Solo, présentées comme des apps installées.
     static let builtIn: [SoloTool] = allCases.filter { $0 != .sideload }
 
@@ -65,7 +63,7 @@ enum SoloTool: String, CaseIterable, Identifiable, Hashable {
 }
 
 enum SoloScreen: Hashable {
-    case home, settings, tool(SoloTool)
+    case home, tool(SoloTool)
 }
 
 /// Quel écran est affiché. Changer de module n'arrête rien : une position simulée ou une
@@ -74,28 +72,18 @@ enum SoloScreen: Hashable {
 final class SoloModel: ObservableObject {
     static let shared = SoloModel()
 
-    @Published private(set) var screen: SoloScreen
-    /// Module d'où l'on a ouvert les réglages, pour y revenir.
-    private var origin: SoloScreen = .home
+    @Published private(set) var screen = SoloScreen.home
 
-    private init() {
-        let start = UserDefaults.standard.string(forKey: SoloTool.startKey).flatMap(SoloTool.init(rawValue:))
-        screen = start.map { $0 == .sideload ? .home : .tool($0) } ?? .home
-    }
+    private init() {}
 
     func open(_ next: SoloScreen) {
         // Le Sideload est l'écran principal.
         let next = next == .tool(.sideload) ? .home : next
-        guard next != screen else { return }
-        origin = next == .settings ? screen : .home
-        screen = next
+        if next != screen { screen = next }
     }
 
-    /// Bouton en haut à gauche de chaque module.
-    func close() {
-        screen = screen == .settings ? origin : .home
-        origin = .home
-    }
+    /// Croix en haut à gauche de chaque app de Solo.
+    func close() { screen = .home }
 }
 
 // MARK: - Raccourcis

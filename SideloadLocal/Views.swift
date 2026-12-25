@@ -222,8 +222,13 @@ struct AppsView: View {
                 Section("Outils") {
                     ForEach(SoloTool.builtIn.filter { $0 != .gps }) { ToolRow(tool: $0) }
                 }
-                FoundIPAsSection(open: open)
-                DeviceAppsSection()
+                if !model.foundIPAs.isEmpty { FoundIPAsSection(open: open) }
+                if model.detectingApps || !model.deviceSummary.isEmpty {
+                    HStack(spacing: 10) {
+                        if model.detectingApps { ProgressView() }
+                        Text(model.detectingApps ? String(localized: "Recherche des apps de l'iPhone…") : model.deviceSummary).font(.caption).foregroundStyle(.secondary)
+                    }
+                }
                 Section("Solo") {
                     Button {
                         Task { await model.refreshSelf() }
@@ -346,53 +351,16 @@ struct FoundIPARow: View {
     }
 }
 
-/// Apps signées trouvées sur l'iPhone (Sideloadly, AltStore, certificat…).
-struct DeviceAppsSection: View {
-    @EnvironmentObject private var model: AppModel
-
-    var body: some View {
-        Section {
-            Button {
-                Task { await model.detectInstalledApps(manual: true) }
-            } label: {
-                HStack {
-                    Label("Détecter", systemImage: "iphone.and.arrow.forward")
-                    Spacer()
-                    if model.detectingApps { ProgressView().controlSize(.small) }
-                }
-            }
-            .disabled(model.isBusy)
-            if !model.deviceSummary.isEmpty {
-                Text(model.deviceSummary).font(.caption).foregroundStyle(.secondary)
-            }
-        } header: {
-            Text("Apps déjà signées")
-        } footer: { InfoNote {
-            Text("Les apps déjà signées sur l'iPhone (Sideloadly, AltStore, certificat…) sont ajoutées à Mes apps avec leur date d'expiration. Pour les re-signer, ajoute leur IPA depuis le détail de l'app. Le VPN doit être allumé.")
-        } }
-    }
-}
-
 struct AppRow: View {
     @EnvironmentObject private var model: AppModel
     let app: SideloadedApp
     /// Ouvre le sélecteur de fichiers pour ajouter l'IPA de cette app.
     var attachIPA: () -> Void = {}
-    @AppStorage("installProgress") private var progressStyle = "bar"
-    private var ring: Bool { progressStyle == "ring" }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 12) {
                 AppIconView(url: app.iconURL)
-                    .overlay {
-                        if ring, model.busyApp == app.id {
-                            ZStack {
-                                RoundedRectangle(cornerRadius: 11, style: .continuous).fill(.black.opacity(0.55))
-                                ProgressRing(value: model.progress).padding(7).environment(\.colorScheme, .dark)
-                            }
-                        }
-                    }
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 6) {
                         Text(app.name).font(.headline).lineLimit(1)
@@ -412,9 +380,7 @@ struct AppRow: View {
                 RemainingTime(expires: app.expiresAt, installed: app.isInstalled)
             }
             if model.busyApp == app.id {
-                if ring { Text(model.step).font(.caption).foregroundStyle(.secondary) } else {
-                    ProgressView(value: model.progress) { Text(model.step).font(.caption) }
-                }
+                ProgressView(value: model.progress) { Text(model.step).font(.caption) }
             }
         }
         .padding(.vertical, 2)
@@ -600,9 +566,6 @@ struct AccountView: View {
                 }
             } else {
                 LoginForm()
-            }
-            Section {
-                NavigationLink("Journal (diagnostic)") { JournalView() }
             }
         }
         .navigationTitle("Compte")
@@ -800,191 +763,107 @@ struct LoginForm: View {
     }
 }
 
-// MARK: - Réglages du module Sideload
+// MARK: - Réglages
 
-struct SideloadSettingsView: View {
+/// L'essentiel. Tout ce qui sert rarement est dans « Avancé ».
+struct SettingsView: View {
     @EnvironmentObject private var model: AppModel
-
-    var body: some View {
-        Form {
-            InstallMethodSection()
-            Section {
-                Toggle("Re-signer automatiquement", isOn: $model.autoRefresh)
-                    .onChange(of: model.autoRefresh) { _, on in if on { model.requestNotifications() } }
-                Stepper(value: $model.refreshDaysBefore, in: 1...6) {
-                    LabeledContent("Quand", value: model.refreshDaysBefore == 1 ? "la veille de l'expiration" : "\(model.refreshDaysBefore) jours avant")
-                }
-                if let next = model.nextAutoRefresh {
-                    LabeledContent("Prochaine", value: next <= Date() ? "dès que possible" : next.formatted(date: .abbreviated, time: .shortened))
-                }
-                Button("Re-signer maintenant ce qui expire bientôt") {
-                    Task { await model.autoRefreshNow(.manual) }
-                }
-                .disabled(model.isBusy)
-                if !model.lastAutoSummary.isEmpty {
-                    Text(model.lastAutoSummary).font(.caption).foregroundStyle(.secondary)
-                }
-            } header: {
-                Text("Re-signature automatique")
-            } footer: { InfoNote {
-                Text("Les apps (puis Solo lui-même) sont re-signées à l'ouverture de l'app et en arrière-plan quand iOS le permet. Pour une heure fixe : app Raccourcis › Automatisation › Heure de la journée › action « Re-signer les apps » › Exécuter immédiatement. Le VPN doit être allumé (active « Connexion à la demande »). Si Apple demande un code, une notification te prévient.")
-            } }
-            Section {
-                LabeledContent("Serveur anisette") {
-                    TextField("https://ani.iloader.app", text: $model.anisetteURL)
-                        .keyboardType(.URL)
-                        .textInputAutocapitalization(.never)
-                        .multilineTextAlignment(.trailing)
-                }
-                NavigationLink { AnisetteServersView() } label: { Label("Choisir un serveur", systemImage: "server.rack") }
-            } header: {
-                Text("Connexion à Apple")
-            } footer: { InfoNote {
-                Text("Le serveur anisette fournit les identifiants de « machine » demandés par Apple à la connexion ; il ne reçoit jamais ton mot de passe. Changement pris en compte en quittant cet onglet.")
-            } }
-            Section {
-                LabeledContent("Solo", value: "Fichiers › Sur mon iPhone")
-                ForEach(Array(model.ipaFolders.enumerated()), id: \.offset) { _, folder in
-                    Label(folder.lastPathComponent, systemImage: "folder")
-                }
-                .onDelete { $0.forEach(model.removeIPAFolder(at:)) }
-            } header: {
-                Text("Dossiers où chercher les IPA")
-            } footer: { InfoNote {
-                Text("Les .ipa de ces dossiers s'affichent dans la bibliothèque avec « Installer » et « Signer ». Ajoute un dossier (Téléchargements…) avec le bouton + de la bibliothèque ; glisse vers la gauche pour en retirer un.")
-            } }
-        }
-        .navigationTitle("Installation et re-signature")
-        .navigationBarTitleDisplayMode(.inline)
-        .onDisappear { model.saveSettings() }
-    }
-}
-
-// MARK: - Réglages de Solo
-
-/// Ce qui sert à tous les modules.
-struct SoloSettingsView: View {
-    @EnvironmentObject private var model: AppModel
-    @AppStorage(SoloTool.startKey) private var startTool = ""
+    @ObservedObject private var network = NetworkMonitor.shared
     @AppStorage("theme") private var theme = "system"
-    @AppStorage("installProgress") private var progressStyle = "bar"
-    @AppStorage(StoreView.startKey) private var startPage = "store"
-    @State private var importing = false
 
     var body: some View {
         NavigationStack {
             Form {
-                Section("Aspect") {
-                    segmented("Apparence", $theme, [("Sombre", "dark"), ("Clair", "light"), ("Comme l'iPhone", "system")])
-                    segmented("Avancée d'une installation", $progressStyle, [("Barre", "bar"), ("Anneau", "ring")])
-                    segmented("Page de départ", $startPage, [("Store", "store"), ("Sources", "sources")])
-                }
-                Section("Icône sur la page d'une app") { AppPageStylePicker() }
-                Section("Couleur") { AccentPicker() }
-                Section("Signature") {
+                Section("Compte") {
                     NavigationLink { AccountView() } label: {
                         LabeledContent {
                             Text(model.defaultCertificate?.title ?? (model.appleID.map { AppModel.censor($0) } ?? String(localized: "Non connecté"))).lineLimit(1)
-                        } label: { Label("Compte et certificats", systemImage: "person.crop.circle") }
+                        } label: { Label("Signer avec", systemImage: "person.crop.circle") }
                     }
                     Toggle(isOn: $model.autoRefresh) { Label("Re-signer automatiquement", systemImage: "arrow.triangle.2.circlepath") }
                         .onChange(of: model.autoRefresh) { _, on in if on { model.requestNotifications() } }
-                    NavigationLink { SideloadSettingsView() } label: { Label("Installation et re-signature", systemImage: "signature") }
                 }
-                Section {
-                    // Comme « Journal » : une ligne avec la flèche à droite, qui ouvre l'écran
-                    // Mises à jour (« Rechercher une mise à jour », version installée).
-                    NavigationLink { UpdateView() } label: {
-                        HStack {
-                            Label("Mises à jour", systemImage: "arrow.down.circle")
-                            Spacer()
-                            if model.latestKnownUpdate != nil {
-                                Text("1").font(.caption.bold()).foregroundStyle(.white)
-                                    .frame(minWidth: 20, minHeight: 20).background(Circle().fill(.green))
-                                    .accessibilityLabel("Mise à jour disponible")
-                            }
-                        }
+                Section("iPhone") {
+                    NavigationLink { SetupView() } label: {
+                        LabeledContent {
+                            Text(model.hasPairing ? "Relié" : "À faire").foregroundStyle(model.hasPairing ? .green : .orange)
+                        } label: { Label("Relier cet iPhone", systemImage: "iphone") }
                     }
-                }
-                Section {
-                    NavigationLink { SetupView() } label: { Label("Pour commencer", systemImage: "sparkles") }
-                }
-                Section {
-                    if OnDevicePairing.isSupported {
-                        NavigationLink("Relier cet iPhone avec un code") {
-                            OnDevicePairingView(name: "Solo", replacing: model.hasPairing) { try model.savePairing($0) }
-                        }
-                    }
-                    Button(model.hasPairing ? "Remplacer GPSLocal-iPhone.plist" : "Importer GPSLocal-iPhone.plist") { importing = true }
-                } header: {
-                    Text("Appairage")
-                } footer: { InfoNote {
-                    Text("Un seul fichier pour le Sideload et le GPS. Il se crée sur cet iPhone (iOS 27 ou plus), ou avec gpslocal-pair sur un Mac ou un PC.")
-                } }
-                Section {
                     NavigationLink { ConnectionView() } label: {
                         LabeledContent {
-                            ConnectionBadge()
-                        } label: { Label("État de la connexion", systemImage: "wifi") }
+                            Text(network.vpn ? "Connecté" : "Non détecté").foregroundStyle(network.vpn ? .green : .orange)
+                        } label: { Label("VPN", systemImage: "network") }
                     }
-                    LabeledContent("IP (tunnel)") {
-                        TextField("10.7.0.1", text: $model.deviceIP)
-                            .keyboardType(.numbersAndPunctuation)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                            .multilineTextAlignment(.trailing)
+                }
+                Section("Apparence") {
+                    Picker("Apparence", selection: $theme) {
+                        Text("Sombre").tag("dark")
+                        Text("Clair").tag("light")
+                        Text("Automatique").tag("system")
                     }
-                } header: {
-                    Text("Connexion à l'iPhone")
-                } footer: { InfoNote {
-                    Text("Le Sideload et le GPS passent par un VPN local (Clash Mi ou LocalDevVPN). Les autres outils n'en ont pas besoin.")
-                } }
-                Section {
-                    Picker(selection: $startTool) {
-                        Text("Store").tag("")
-                        ForEach(SoloTool.builtIn) { Text($0.title).tag($0.rawValue) }
-                    } label: { Label("Ouvrir au lancement", systemImage: "square.grid.2x2") }
-                    NavigationLink { AppearanceView() } label: { Label("Icône de Solo et effets", systemImage: "paintpalette") }
-                    NavigationLink { LanguageView() } label: {
-                        LabeledContent {
-                            Text(Bundle.main.preferredLocalizations.first == "en" ? "English" : "Français")
-                        } label: { Label("Langue", systemImage: "globe") }
-                    }
-                } header: {
-                    Text("Personnaliser")
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    AccentPicker()
                 }
                 Section {
-                    NavigationLink { LibraryBackupView() } label: { Label("Sauvegarde", systemImage: "externaldrive") }
-                    NavigationLink { JournalView() } label: { Label("Journal", systemImage: "text.alignleft") }
-                } footer: { InfoNote {
-                    Text("Journal : tout ce que fait l'app, étape par étape. En cas de problème, partage-le : il ne contient ni ton mot de passe ni tes jetons.")
-                } }
-                CreditsSection(app: "Solo")
+                    NavigationLink { UpdateView() } label: {
+                        LabeledContent {
+                            if let update = model.latestKnownUpdate { Text(update.version).foregroundStyle(.green) } else { Text(AppModel.currentVersion) }
+                        } label: { Label("Mise à jour de Solo", systemImage: "arrow.down.circle") }
+                    }
+                    NavigationLink { AdvancedSettingsView() } label: { Label("Avancé", systemImage: "slider.horizontal.3") }
+                }
             }
             .navigationTitle("Réglages")
-            .navigationBarTitleDisplayMode(.inline)
-            .homeButton()
             .navigationDestination(isPresented: $model.showUpdates) { UpdateView() }
-            .onDisappear { model.saveSettings() }
-            .fileImporter(isPresented: $importing, allowedContentTypes: [.propertyList, .xml, .data, .item]) { result in
-                if case let .success(url) = result { model.importPairing(url) }
-            }
         }
     }
 }
 
-private extension SoloSettingsView {
-    /// Titre, puis un choix sur toute la largeur.
-    func segmented(_ title: LocalizedStringKey, _ value: Binding<String>, _ choices: [(LocalizedStringKey, String)]) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text(title)
-            Picker(title, selection: value) {
-                ForEach(choices, id: \.1) { Text($0.0).tag($0.1) }
+/// Une seule page pour tout ce qui sert rarement.
+struct AdvancedSettingsView: View {
+    @EnvironmentObject private var model: AppModel
+    @State private var importing = false
+
+    var body: some View {
+        Form {
+            Section("Re-signature") {
+                Stepper(value: $model.refreshDaysBefore, in: 1...6) {
+                    LabeledContent("Quand", value: model.refreshDaysBefore == 1 ? "la veille de l'expiration" : "\(model.refreshDaysBefore) jours avant")
+                }
+                Button("Re-signer maintenant ce qui expire bientôt") { Task { await model.autoRefreshNow(.manual) } }.disabled(model.isBusy)
+                if !model.lastAutoSummary.isEmpty { Text(model.lastAutoSummary).font(.caption).foregroundStyle(.secondary) }
             }
-            .pickerStyle(.segmented)
-            .labelsHidden()
+            InstallMethodSection()
+            Section("Connexion à l'iPhone") {
+                Button(model.hasPairing ? "Remplacer GPSLocal-iPhone.plist" : "Importer GPSLocal-iPhone.plist") { importing = true }
+                LabeledContent("IP (tunnel)") {
+                    TextField("10.7.0.1", text: $model.deviceIP)
+                        .keyboardType(.numbersAndPunctuation).textInputAutocapitalization(.never).autocorrectionDisabled()
+                        .multilineTextAlignment(.trailing)
+                }
+                NavigationLink { AnisetteServersView() } label: { Label("Serveur anisette", systemImage: "server.rack") }
+            }
+            if !model.ipaFolders.isEmpty {
+                Section("Dossiers où chercher les IPA") {
+                    ForEach(Array(model.ipaFolders.enumerated()), id: \.offset) { _, folder in Label(folder.lastPathComponent, systemImage: "folder") }
+                        .onDelete { $0.forEach(model.removeIPAFolder(at:)) }
+                }
+            }
+            Section("Solo") {
+                NavigationLink { AppearanceView() } label: { Label("Icône de Solo et effets", systemImage: "paintpalette") }
+                NavigationLink { LanguageView() } label: { Label("Langue", systemImage: "globe") }
+                NavigationLink { LibraryBackupView() } label: { Label("Sauvegarde", systemImage: "externaldrive") }
+                NavigationLink { JournalView() } label: { Label("Journal", systemImage: "text.alignleft") }
+            }
+            CreditsSection(app: "Solo")
         }
-        .padding(.vertical, 8)
+        .navigationTitle("Avancé")
+        .navigationBarTitleDisplayMode(.inline)
+        .onDisappear { model.saveSettings() }
+        .fileImporter(isPresented: $importing, allowedContentTypes: [.propertyList, .xml, .data, .item]) { result in
+            if case let .success(url) = result { model.importPairing(url) }
+        }
     }
 }
 
@@ -1148,10 +1027,11 @@ struct CreditsSection: View {
                     Label("Code source sur GitHub", systemImage: "chevron.left.forwardslash.chevron.right")
                 }
             }
+            Link(destination: URL(string: "https://github.com/alishat0/PancakeRestore")!) { Label("Restaurer : PancakeRestore, ipatool et Unicorn", systemImage: "clock.arrow.circlepath") }
         } header: {
             Text("Crédits")
         } footer: {
-            Text("\(app) \(AppModel.currentVersion) · libre et gratuit (licence MIT).")
+            Text("\(app) \(AppModel.currentVersion) · libre et gratuit.")
                 .frame(maxWidth: .infinity, alignment: .center)
                 .padding(.top, 8)
         }

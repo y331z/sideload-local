@@ -44,7 +44,7 @@ struct AccentPicker: View {
 
     var body: some View {
         LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 7), spacing: 16) {
-            ForEach(AccentChoice.allCases) { choice in
+            ForEach(AccentChoice.allCases.prefix(7)) { choice in
                 Button { accent = choice.rawValue } label: {
                     Circle().fill(choice.color).frame(width: 32, height: 32)
                         .overlay { if accent == choice.rawValue { Circle().stroke(Color.primary, lineWidth: 2.5).padding(-4) } }
@@ -55,46 +55,6 @@ struct AccentPicker: View {
             }
         }
         .padding(.vertical, 10)
-    }
-}
-
-/// Les cinq présentations de l'icône, dessinées en petit.
-struct AppPageStylePicker: View {
-    @AppStorage(AppPageStyle.key) private var style = AppPageStyle.flat.rawValue
-
-    var body: some View {
-        HStack(spacing: 2) {
-            ForEach(AppPageStyle.allCases) { choice in
-                let selected = style == choice.rawValue
-                Button { style = choice.rawValue } label: {
-                    VStack(spacing: 6) {
-                        HStack(spacing: 4) {
-                            StyledIcon(style: choice, size: 30) {
-                                RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color.accentColor.gradient)
-                                    .frame(width: choice == .compact ? 20 : 30, height: choice == .compact ? 20 : 30)
-                            }
-                            if choice == .compact {
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Capsule().fill(.secondary).frame(width: 20, height: 4)
-                                    Capsule().fill(.tertiary).frame(width: 14, height: 4)
-                                }
-                            }
-                        }
-                        .frame(height: 56)
-                        Text(choice.title).font(.caption2.weight(selected ? .semibold : .regular)).foregroundStyle(selected ? Color.primary : Color.secondary)
-                            .lineLimit(1).minimumScaleFactor(0.7)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 8)
-                    .background { if selected { RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.primary.opacity(0.1)) } }
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(selected ? .isSelected : [])
-            }
-        }
-        .padding(.horizontal, -8)
-        .padding(.vertical, 4)
     }
 }
 
@@ -529,10 +489,8 @@ struct UpdateCard: View {
 
 // MARK: - Onglet Sources
 
-struct SourcesView: View {
+struct AppUpdatesView: View {
     @EnvironmentObject private var model: AppModel
-    @State private var adding = false
-    @ObservedObject private var store = StoreModel.shared
 
     var body: some View {
         List {
@@ -589,21 +547,9 @@ struct SourcesView: View {
                     } }
                 }
 
-                Section {
-                    ForEach(SourceStore.userSources, id: \.self) { link in
-                        NavigationLink(value: StoreRoute.catalog(link)) {
-                            Label(SourceStore.name(link), systemImage: "shippingbox")
-                        }
-                    }
-                    .onDelete { $0.map { SourceStore.userSources[$0] }.forEach(model.removeUserSource) }
-                    Button { adding = true } label: { Label("Ajouter une source", systemImage: "plus") }
-                } header: {
-                    Text("Mes sources")
-                } footer: { Text("Glisse une source vers la gauche pour la supprimer.") }
             }
-            .navigationTitle("Sources")
-            .modifier(AddSourceSheet(isPresented: $adding))
-            .toolbar { Button { adding = true } label: { Image(systemName: "plus") }.accessibilityLabel("Ajouter une source") }
+            .navigationTitle("Mises à jour des apps")
+            .navigationBarTitleDisplayMode(.inline)
             .refreshable { await uninterrupted { await model.checkAppUpdates(manual: true) } }
     }
 }
@@ -912,20 +858,6 @@ struct LinkFlowView: View {
 
 // MARK: - Connexion (Wi‑Fi requis pour LocalDevVPN)
 
-/// État court : « Wi‑Fi » en vert, « Données mobiles » en orange.
-struct ConnectionBadge: View {
-    @ObservedObject private var network = NetworkMonitor.shared
-    @AppStorage(WiFi.trialKey) private var cellularTrial = true
-
-    var body: some View {
-        HStack(spacing: 5) {
-            Image(systemName: network.wifi ? "wifi" : network.cellular ? "antenna.radiowaves.left.and.right" : "wifi.slash")
-            Text(network.summary)
-        }
-        .foregroundStyle(network.wifi || (cellularTrial && network.vpn) ? .green : .orange)
-    }
-}
-
 /// Bannière en haut de l'onglet Apps quand l'iPhone n'est pas en Wi‑Fi.
 struct WiFiBanner: View {
     @EnvironmentObject private var model: AppModel
@@ -952,7 +884,7 @@ struct WiFiBanner: View {
     }
 }
 
-/// Réglages › État de la connexion : ce qui marche en 4G, ce qui attend le Wi‑Fi.
+/// Réglages › VPN : état du réseau, essai sans Wi‑Fi et test de la connexion.
 struct ConnectionView: View {
     @EnvironmentObject private var model: AppModel
     @ObservedObject private var network = NetworkMonitor.shared
@@ -975,18 +907,6 @@ struct ConnectionView: View {
                 Toggle(isOn: $cellularTrial) { Label("Essayer sans Wi‑Fi", systemImage: "antenna.radiowaves.left.and.right") }
             } footer: {
                 Text("Essai avec Clash Mi. Coupe le Wi‑Fi, allume le VPN, puis touche « Tester la connexion à l'iPhone ». Si ça échoue : VPN allumé, active le mode Avion quelques secondes, désactive-le, puis réessaie. Éteint, Solo demande le Wi‑Fi comme avant.")
-            }
-
-            Section("En données mobiles") {
-                capability("Signer une app en IPA (Fichiers)", works: true)
-                capability("Mises à jour des apps, sources, téléchargements", works: true)
-                capability("Comptes Apple, certificats, identifiants d'app", works: true)
-                capability("Installer une app sans VPN", works: true)
-                if !cellularTrial {
-                    capability("Installer ou re-signer avec le VPN", works: false)
-                    capability("Mettre à jour Solo", works: false)
-                    capability("Détecter les apps de l'iPhone", works: false)
-                }
             }
 
             if !model.waitingForWiFi.isEmpty {
@@ -1027,7 +947,8 @@ struct ConnectionView: View {
                 Text("Réglages de connexion")
             }
         }
-        .navigationTitle("Connexion")
+        .navigationTitle("VPN")
+        .navigationBarTitleDisplayMode(.inline)
     }
 
     /// Une ligne normale : titre à gauche, icône et état à droite.
@@ -1040,14 +961,6 @@ struct ConnectionView: View {
                 Text(value)
             }
             .foregroundStyle(ok ? .green : .orange)
-        }
-    }
-
-    private func capability(_ title: LocalizedStringKey, works: Bool) -> some View {
-        Label {
-            Text(title)
-        } icon: {
-            Image(systemName: works ? "checkmark.circle.fill" : "wifi.exclamationmark").foregroundStyle(works ? .green : .orange)
         }
     }
 }

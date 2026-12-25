@@ -105,6 +105,8 @@ final class DirectInstall: ObservableObject, Identifiable {
     let iconURL: URL?
     /// Signée avec un compte Apple gratuit : iOS refusera sans doute, c'est un essai.
     let isTrial: Bool
+    /// App de l'App Store, signée par Apple : le VPN et les certificats de Solo n'y changent rien.
+    let fromAppStore: Bool
     private let bundleID: String
     private let version: String
     private let ipa: URL
@@ -117,13 +119,14 @@ final class DirectInstall: ObservableObject, Identifiable {
     private var answer: CheckedContinuation<Outcome, Never>?
     private let audio = SilentAudio()
 
-    init(name: String, bundleID: String, version: String, ipa: URL, iconURL: URL?, isTrial: Bool) {
+    init(name: String, bundleID: String, version: String, ipa: URL, iconURL: URL?, isTrial: Bool, fromAppStore: Bool = false) {
         self.name = name
         self.bundleID = bundleID
         self.version = version.isEmpty ? "1.0" : version
         self.ipa = ipa
         self.iconURL = iconURL
         self.isTrial = isTrial
+        self.fromAppStore = fromAppStore
     }
 
     /// Affiche la fenêtre et attend la réponse : iOS ne dit pas lui-même si l'app est installée.
@@ -327,7 +330,7 @@ struct DirectInstallView: View {
                 .padding(24)
                 .frame(maxWidth: .infinity)
             }
-            .navigationTitle("Installer sans VPN")
+            .navigationTitle("Installer")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 if install.phase != .sent, install.phase != .refused {
@@ -378,15 +381,17 @@ struct DirectInstallView: View {
 
     @ViewBuilder private var refused: some View {
         Text("iOS a refusé l'app.").font(.headline)
-        if install.isTrial {
+        if install.fromAppStore {
+            note("Le plus souvent : l'app est encore installée, ou l'iPhone n'est pas connecté à ce compte Apple dans Réglages. Retire l'app, puis réessaie.")
+        } else if install.isTrial {
             note("C'est probablement à cause du compte Apple gratuit. Avec le VPN, la même app s'installe.")
         } else {
             note("Le plus souvent : certificat révoqué, iPhone absent du profil, ou identifiant d'app non couvert par le profil. Vérifie le certificat dans Compte.")
         }
-        if AppModel.shared.hasPairing {
+        if AppModel.shared.hasPairing, !install.fromAppStore {
             wide("Installer avec le VPN") { install.finish(.useVPN) }
         }
-        Button("Réessayer sans VPN") { Task { await install.prepare() } }
+        Button("Réessayer") { Task { await install.prepare() } }
         Button("Fermer") { install.finish(.cancelled) }
     }
 
@@ -411,7 +416,7 @@ private struct ServerChoice: View {
                    text: "Rien à préparer. Le site \(host) voit le nom, l'identifiant et la version de l'app. L'app elle-même reste sur l'iPhone.") { install.choose(.web) }
             choice("Tout local", symbol: "iphone",
                    text: "Rien ne sort de l'iPhone. Tu installes un certificat une seule fois (environ 1 minute).") { install.choose(.local) }
-            Text("Tu pourras changer dans Sideload › Réglages.").font(.footnote).foregroundStyle(.secondary)
+            Text("Tu pourras changer dans Réglages › Avancé.").font(.footnote).foregroundStyle(.secondary)
         }
     }
 

@@ -28,7 +28,7 @@ Les outils marchent tels quels. Pour le **Sideload** et le **GPS** :
 
 1. Télécharge **`SideloadLocal.ipa`** depuis la [dernière release](../../releases/latest).
 2. Installe-la avec Sideloadly (ou AltStore), puis sur l'iPhone : Réglages › Général › VPN et gestion de l'appareil › fais confiance à ton identifiant Apple.
-3. Dans les réglages de Solo (Bibliothèque › roue dentée) : **Relier cet iPhone avec un code** (iOS 27 ou plus), ou importe `GPSLocal-iPhone.plist`.
+3. Dans les réglages de Solo (onglet Réglages) : **Relier cet iPhone avec un code** (iOS 27 ou plus), ou importe `GPSLocal-iPhone.plist`.
 4. **Sideload › Compte** : connecte-toi avec ton identifiant Apple.
 5. Allume **LocalDevVPN**.
 
@@ -120,7 +120,7 @@ Ils marchent partout, sans LocalDevVPN ni fichier d'appairage.
 | Message | Solution |
 |---|---|
 | `Vérification de l'appairage …` | L'iPhone ne fait plus confiance au fichier d'appairage (réinitialisation, mise à jour, autre ordinateur). Branche l'iPhone au Mac/PC, touche **Se fier**, refais `GPSLocal-iPhone.plist` avec `gpslocal-pair` et réimporte-le. |
-| `Wi‑Fi requis` / « Connexion impossible » | Connecte l'iPhone à un réseau Wi‑Fi, ou active Réglages › État de la connexion › « Essayer sans Wi‑Fi » et allume Clash Mi. |
+| `Wi‑Fi requis` / « Connexion impossible » | Connecte l'iPhone à un réseau Wi‑Fi, ou active Réglages › VPN › « Essayer sans Wi‑Fi » et allume Clash Mi. |
 | `Tunnel Remote Pairing … délai dépassé` | LocalDevVPN n'est pas connecté, ou l'IP dans les réglages de Solo n'est pas `10.7.0.1`. |
 | `-22406` / mot de passe refusé | Vérifie le mot de passe. Depuis la version 1.1, l'e-mail est automatiquement mis en minuscules (une majuscule faisait refuser le mot de passe). |
 | `anisette` / `provision` | Le serveur anisette est bloqué (DNS chiffré, bloqueur, contrôle parental). Essaie un autre serveur dans Sideload › Réglages, par exemple `https://ani.sidestore.io`. |
@@ -152,9 +152,16 @@ Structure :
 
 - `core/` : le cœur en Rust (connexion Apple, signature, tunnel Remote Pairing, installation), exposé à l'app par une interface C (`core/include/sideload_core.h`). `sl-test` est une version en ligne de commande pour Mac (`cargo run --release --features cli --bin sl-test -- account|revoke|apps|install …`).
 - `SideloadLocal/` : l'app SwiftUI. `Solo/` (écran principal), `GPS/`, `Tools/` (les outils), `Logic/` (logique sans interface, testée dans `Tests/`) ; le reste est le module Sideload et les réglages.
+- `Vendor/pancakerestore/` : moteur App Store de [PancakeRestore](https://github.com/alishat0/PancakeRestore) (MIT), construit avec [ipatool](https://github.com/majd/ipatool) (MIT) et l'émulateur [Unicorn](https://github.com/unicorn-engine/unicorn) (**GPL-2.0**). Le code de Solo reste sous licence MIT, mais l'IPA complète, qui contient Unicorn, se distribue selon la GPL-2.0. Textes dans `Vendor/pancakerestore/Licenses/`.
 - `Vendor/isideload/` : [isideload](https://github.com/nab138/isideload) (MIT), avec une connexion anisette plus robuste.
 
 ## Nouveautés
+
+### 3.4.0
+
+- **Restaurer** : remets une ancienne version d'une app de l'App Store, avec le compte Apple qui l'a déjà téléchargée. Le moteur vient de [PancakeRestore](https://github.com/alishat0/PancakeRestore). La connexion dépend des serveurs d'Apple et peut s'arrêter de marcher.
+- **Plus simple** : Accueil, Bibliothèque et Réglages en bas ; Store, Sources et Restaurer sur l'accueil ; la recherche est la loupe en haut.
+- **Réglages refaits** : l'essentiel sur un seul écran, le reste dans « Avancé ».
 
 ### 3.3.0
 
@@ -180,7 +187,7 @@ Structure :
 
 ### 3.1.3
 
-- **Essai sans Wi‑Fi avec Clash Mi** : le Sideload et le GPS ne sont plus bloqués en données mobiles. Réglages › État de la connexion › « Essayer sans Wi‑Fi » permet de revenir à « Wi‑Fi requis ».
+- **Essai sans Wi‑Fi avec Clash Mi** : le Sideload et le GPS ne sont plus bloqués en données mobiles. Réglages › VPN › « Essayer sans Wi‑Fi » permet de revenir à « Wi‑Fi requis ».
 - « Pour commencer » explique comment installer Clash Mi, LocalDevVPN n'étant plus sur l'App Store.
 - Ouvrir un outil est immédiat : l'écran ne se remet plus à l'échelle et la carte du GPS s'ouvre au bon endroit.
 - Interface plus fluide pendant les installations et dans la liste des apps.
@@ -249,7 +256,7 @@ Structure :
   - **en Wi‑Fi**, tout marche ;
   - **en données mobiles**, ce qui parle à l'iPhone (installer, re-signer, mettre à jour Sideload Local, détecter les apps) affiche « Connexion impossible : Wi‑Fi requis » avec un bouton **Réglages Wi‑Fi** ; une installation demandée est mise **en attente** et part toute seule dès que le Wi‑Fi revient ; la re-signature automatique attend aussi, sans erreur ni notification ;
   - ce qui ne parle qu'à Internet marche aussi en 4G : signer en IPA, sources, mises à jour des apps, comptes, certificats.
-- **Réglages › État de la connexion** : Wi‑Fi, données mobiles, Internet, ce qui marche en 4G, les installations en attente, et un test de la connexion à l'iPhone.
+- **Réglages › VPN** : Wi‑Fi, données mobiles, Internet, ce qui marche en 4G, les installations en attente, et un test de la connexion à l'iPhone.
 - Bannière orange en haut de l'onglet Apps quand l'iPhone n'est pas en Wi‑Fi.
 
 ### 1.9.8

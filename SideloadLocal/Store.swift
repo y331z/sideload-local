@@ -283,7 +283,8 @@ enum StoreCategory {
 /// Toutes les pages du Store. Une seule façon de les ouvrir : mélanger des liens directs et
 /// des liens par valeur renvoyait au début dès qu'on touchait une app.
 enum StoreRoute: Hashable {
-    case downloads, sources, all
+    case store(searching: Bool), sources, restore, restoreApp(RestoreApp)
+    case downloads, updates, all
     case category(String)
     case catalog(String)
     case app(StoreApp)
@@ -295,7 +296,11 @@ struct StoreRouteView: View {
     var body: some View {
         switch route {
         case .downloads: DownloadsView()
-        case .sources: SourcesView()
+        case .store(let searching): StorePage(searching: searching)
+        case .sources: SourcesPage()
+        case .restore: RestoreView()
+        case .restoreApp(let app): RestoreAppView(app: app)
+        case .updates: AppUpdatesView()
         case .all: StoreListView(category: nil)
         case .category(let id): StoreListView(category: id)
         case .catalog(let link): CatalogView(link: link)
@@ -378,7 +383,6 @@ struct GetButton: View {
 
 struct StoreAppView: View {
     let item: StoreApp
-    @AppStorage(AppPageStyle.key) private var style = AppPageStyle.flat.rawValue
     @State private var fullText = false
     @State private var shot: Int?
     @State private var injected: InjectedTweaks?
@@ -460,27 +464,14 @@ struct StoreAppView: View {
         }
     }
 
-    @ViewBuilder private var header: some View {
-        let choice = AppPageStyle(rawValue: style) ?? .flat
-        if choice == .compact {
-            HStack(spacing: 16) {
-                RemoteIcon(url: app.iconURL, size: 96)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(app.name).font(.title2.bold())
-                    if !app.developer.isEmpty { Text(app.developer).font(.subheadline).foregroundStyle(.secondary) }
-                    GetButton(item: item).padding(.top, 4)
-                }
-                Spacer(minLength: 0)
-            }
-        } else {
-            VStack(spacing: 6) {
-                StyledIcon(style: choice, size: 128) { RemoteIcon(url: app.iconURL, size: 128) }.padding(.bottom, 8)
-                Text(app.name).font(.title.bold()).multilineTextAlignment(.center)
-                if !app.developer.isEmpty { Text(app.developer).font(.subheadline).foregroundStyle(.secondary) }
-                GetButton(item: item).controlSize(.large).padding(.top, 8)
-            }
-            .frame(maxWidth: .infinity)
+    private var header: some View {
+        VStack(spacing: 6) {
+            RemoteIcon(url: app.iconURL, size: 120).padding(.bottom, 8)
+            Text(app.name).font(.title.bold()).multilineTextAlignment(.center)
+            if !app.developer.isEmpty { Text(app.developer).font(.subheadline).foregroundStyle(.secondary) }
+            GetButton(item: item).controlSize(.large).padding(.top, 8)
         }
+        .frame(maxWidth: .infinity)
     }
 
     private func compatibility(_ minimum: String) -> String {
@@ -517,75 +508,5 @@ struct UpdateAllButton: View {
             Button { Task { await model.updateAll() } } label: { Label("Tout mettre à jour", systemImage: "square.and.arrow.down.on.square") }
                 .disabled(model.isBusy || model.batch != nil)
         }
-    }
-}
-
-// MARK: - Ajouter une source
-
-/// Feuille du bouton « + » : un lien, ou une source proposée.
-struct AddSourceSheet: ViewModifier {
-    @EnvironmentObject private var model: AppModel
-    @Binding var isPresented: Bool
-    /// Lien à lire une fois la feuille fermée : l'aperçu s'ouvre dans sa propre feuille.
-    @State private var pending: String?
-
-    func body(content: Content) -> some View {
-        content.sheet(isPresented: $isPresented, onDismiss: {
-            if let link = pending { pending = nil; model.startLink(link) }
-        }) {
-            AddSourceView { link in pending = link; isPresented = false }.environmentObject(model)
-        }
-    }
-}
-
-struct AddSourceView: View {
-    @EnvironmentObject private var model: AppModel
-    @Environment(\.dismiss) private var dismiss
-    let open: (String) -> Void
-    @State private var link = ""
-
-    private var trimmed: String { link.trimmingCharacters(in: .whitespacesAndNewlines) }
-
-    var body: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    HStack {
-                        TextField("Lien de la source", text: $link)
-                            .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
-                            .submitLabel(.done)
-                            .onSubmit { if !trimmed.isEmpty { open(trimmed) } }
-                        PasteButton(payloadType: String.self) { texts in
-                            Task { @MainActor in link = texts.first ?? link }
-                        }
-                        .labelStyle(.iconOnly).buttonBorderShape(.capsule)
-                    }
-                    Button("Ajouter") { open(trimmed) }.disabled(trimmed.isEmpty || model.isBusy)
-                } footer: { InfoNote {
-                    Text("Une source AltStore / SideStore (lien .json) donne une liste d'apps à installer. Un lien GitHub (github.com/…/…) ajoute la dernière .ipa du dépôt à Mes apps et le garde comme source. L'adresse d'une page web marche aussi : Solo y cherche toutes les apps et les sources. Un dépôt qui ne publie que des .deb ne peut pas servir : un .deb est un tweak pour iPhone jailbreaké, pas une app.")
-                } }
-                Section("Sources proposées") {
-                    ForEach(SourceStore.builtin) { source in
-                        HStack {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(source.name)
-                                Text(source.about).font(.caption).foregroundStyle(.secondary)
-                            }
-                            Spacer()
-                            if SourceStore.userSources.contains(source.link) {
-                                Image(systemName: "checkmark.circle.fill").foregroundStyle(.green).accessibilityLabel("Ajoutée")
-                            } else {
-                                Button { model.addUserSource(source.link) } label: { Image(systemName: "plus.circle.fill").font(.title3) }
-                                    .buttonStyle(.borderless).accessibilityLabel("Ajouter")
-                            }
-                        }
-                    }
-                }
-            }
-            .navigationTitle("Ajouter une source")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { Button("Fermer") { dismiss() } }
-        }
-        .presentationDetents([.medium, .large])
     }
 }

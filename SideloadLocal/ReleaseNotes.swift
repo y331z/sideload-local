@@ -11,6 +11,11 @@ struct ReleaseNote: Identifiable {
 
 enum ReleaseNotes {
     static let all: [ReleaseNote] = [
+        ReleaseNote(version: "3.4.0",
+                    new: ["Restaurer : remets une ancienne version d'une app de l'App Store que tu possèdes déjà, avec ton compte Apple.",
+                          "Plus simple : Accueil, Bibliothèque et Réglages en bas ; Store, Sources et Restaurer sur l'accueil ; la recherche est la loupe en haut.",
+                          "Réglages refaits : l'essentiel sur un seul écran, le reste dans « Avancé »."],
+                    fixes: []),
         ReleaseNote(version: "3.3.0",
                     new: ["Solo s'ouvre directement sur le Store, avec les apps de ton iPhone tout en haut. L'ancien accueil et ses favoris sont retirés.",
                           "GPS et les outils apparaissent comme des apps installées : touche « Ouvrir ».",

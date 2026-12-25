@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Grand titre et boutons ronds en haut de la bibliothèque.
+/// Grand titre et bouton + en haut de la bibliothèque.
 struct LibraryHeader<Actions: View>: View {
     @ViewBuilder let actions: Actions
 
@@ -8,7 +8,6 @@ struct LibraryHeader<Actions: View>: View {
         HStack(spacing: 10) {
             Text("Bibliothèque").font(.largeTitle.bold()).lineLimit(1).minimumScaleFactor(0.6).accessibilityAddTraits(.isHeader)
             Spacer(minLength: 0)
-            RoundButton(systemImage: "gearshape", label: "Réglages") { SoloModel.shared.open(.settings) }
             Menu { actions } label: {
                 Image(systemName: "plus").font(.system(size: 16, weight: .semibold))
                     .foregroundStyle(Color.primary)

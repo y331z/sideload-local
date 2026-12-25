@@ -176,7 +176,7 @@ final class AppModel: ObservableObject {
     /// Message après une action de l'écran d'une app (JIT, données…).
     @Published var toolMessage: String?
     @Published var prompt: Prompt?
-    /// Onglet du Sideload : 0 bibliothèque, 3 Store, 4 recherche.
+    /// Onglet : 3 accueil, 0 bibliothèque, 5 réglages.
     @Published var tab = 3
     /// App dont la fiche est ouverte dans la bibliothèque.
     @Published var openedApp: UUID?
@@ -1222,7 +1222,7 @@ final class AppModel: ObservableObject {
             append("→ Les serveurs d'Apple sont momentanément indisponibles (erreur 503). Solo a déjà réessayé plusieurs fois : réessaie dans quelques minutes.")
             loggedIn = false
         } else if text.contains("Vérification de l'appairage") {
-            append("→ L'iPhone ne fait plus confiance à ce fichier d'appairage (réinitialisation, mise à jour, autre ordinateur). Recrée-le : Réglages de Solo › Relier cet iPhone avec un code (iOS 27 ou plus), ou avec gpslocal-pair sur un Mac ou un PC.")
+            append("→ L'iPhone ne fait plus confiance à ce fichier d'appairage (réinitialisation, mise à jour, autre ordinateur). Recrée-le : Réglages › Relier cet iPhone (iOS 27 ou plus), ou avec gpslocal-pair sur un Mac ou un PC.")
         } else if text.contains("-20970") || text.contains("-22406") {
             append("→ Apple refuse l'identifiant ou le mot de passe. Vérifie le mot de passe (pas un mot de passe d'app) et l'adresse e-mail complète.")
             loggedIn = false
@@ -1598,8 +1598,13 @@ final class AppModel: ObservableObject {
 
     /// Ouvre l'écran Mises à jour (réglages de Solo).
     func openUpdates() {
-        SoloModel.shared.open(.settings)
+        openSettings()
         showUpdates = true
+    }
+
+    func openSettings() {
+        tab = 5
+        SoloModel.shared.close()
     }
 
     /// Recommence après un échec.

@@ -16,7 +16,6 @@ struct SoloRoot: View {
     @ViewBuilder private var screen: some View {
         switch solo.screen {
         case .home, .tool(.sideload): SideloadModule()
-        case .settings: SoloSettingsView()
         case .tool(.gps): GPSModule()
         case .tool(.codes): CodesView()
         case .tool(.authenticator): AuthenticatorView()
@@ -28,32 +27,22 @@ struct SoloRoot: View {
     }
 }
 
-/// Écran principal : le Store, la bibliothèque et la recherche.
+/// Écran principal : accueil, bibliothèque, réglages.
 struct SideloadModule: View {
     @EnvironmentObject private var model: AppModel
 
     var body: some View {
-        if #available(iOS 18.0, *) {
-            // Avec iOS 26, la recherche devient un bouton rond à part.
-            TabView(selection: $model.tab) {
-                Tab("Découvrir", systemImage: "square.grid.2x2.fill", value: 3) { StoreView() }
-                    .badge(model.appsWithUpdates.count)
-                Tab("Bibliothèque", systemImage: "square.stack.3d.up.fill", value: 0) { AppsView() }
-                Tab(value: 4, role: .search) { StoreSearchView() }
-            }
-        } else {
-            TabView(selection: $model.tab) {
-                StoreView().tabItem { Label("Découvrir", systemImage: "square.grid.2x2.fill") }.tag(3)
-                    .badge(model.appsWithUpdates.count)
-                AppsView().tabItem { Label("Bibliothèque", systemImage: "square.stack.3d.up.fill") }.tag(0)
-                StoreSearchView().tabItem { Label("Rechercher", systemImage: "magnifyingglass") }.tag(4)
-            }
+        TabView(selection: $model.tab) {
+            HomeView().tabItem { Label("Accueil", systemImage: "house.fill") }.tag(3)
+                .badge(model.appsWithUpdates.count)
+            AppsView().tabItem { Label("Bibliothèque", systemImage: "square.stack.3d.up.fill") }.tag(0)
+            SettingsView().tabItem { Label("Réglages", systemImage: "gearshape.fill") }.tag(5)
         }
     }
 }
 
 extension View {
-    /// Croix en haut à gauche : ferme l'app de Solo ouverte (ou les réglages).
+    /// Croix en haut à gauche : ferme l'app de Solo ouverte.
     func homeButton() -> some View {
         toolbar {
             ToolbarItem(placement: .topBarLeading) {
@@ -187,58 +176,4 @@ struct AccentButtonStyle: PrimitiveButtonStyle {
 
 extension PrimitiveButtonStyle where Self == AccentButtonStyle {
     static var accent: AccentButtonStyle { AccentButtonStyle() }
-}
-
-/// Présentation de l'icône en haut de la page d'une app.
-enum AppPageStyle: String, CaseIterable, Identifiable {
-    case stack, flat, glow, reflection, compact
-    static let key = "appPageStyle"
-    var id: String { rawValue }
-
-    var title: LocalizedStringKey {
-        switch self {
-        case .stack: return "Pile 3D"
-        case .flat: return "Simple"
-        case .glow: return "Halo"
-        case .reflection: return "Reflet"
-        case .compact: return "Compact"
-        }
-    }
-}
-
-/// L'icône d'une app selon le style choisi. `size` : côté de l'icône.
-struct StyledIcon<Icon: View>: View {
-    let style: AppPageStyle
-    let size: Double
-    @ViewBuilder let icon: Icon
-
-    var body: some View {
-        switch style {
-        case .flat, .compact:
-            icon
-        case .glow:
-            icon.background { icon.scaleEffect(1.15).blur(radius: size * 0.22).opacity(0.75).accessibilityHidden(true) }
-                .padding(size * 0.16)
-        case .reflection:
-            VStack(spacing: size * 0.05) {
-                icon
-                icon.scaleEffect(y: -1)
-                    .frame(height: size * 0.4, alignment: .top)
-                    .clipped()
-                    .mask { LinearGradient(colors: [.black.opacity(0.4), .clear], startPoint: .top, endPoint: .bottom) }
-                    .accessibilityHidden(true)
-            }
-        case .stack:
-            ZStack {
-                ForEach([2, 1, 0], id: \.self) { layer in
-                    icon.opacity([1, 0.55, 0.3][layer])
-                        .rotation3DEffect(.degrees(48), axis: (x: 1, y: 0, z: 0), perspective: 0.3)
-                        .rotationEffect(.degrees(-14))
-                        .offset(y: Double(layer) * size * 0.15)
-                        .accessibilityHidden(layer > 0)
-                }
-            }
-            .padding(.bottom, size * 0.15)
-        }
-    }
 }

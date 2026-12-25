@@ -17,7 +17,7 @@ struct LibraryBackupInfo: Codable {
 }
 
 enum LibraryBackup {
-    private static let stringKeys = ["theme", "accent", "anisette", "ip", "travelMode", SoloTool.startKey, StoreView.startKey, AppPageStyle.key, "installProgress"]
+    private static let stringKeys = ["theme", "accent", "anisette", "ip", "travelMode"]
     private static let flagKeys = ["autoRefresh", "autoSwitchAccount", "liquidGlass", "reduceAnimations", "realistic"]
     private static let numberKeys = ["refreshDaysBefore"]
 

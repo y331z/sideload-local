@@ -41,6 +41,20 @@ jobs:
             core/target
           key: cargo-ios-${{ hashFiles('core/Cargo.lock') }}
 
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+          cache: false
+
+      - name: Cache du moteur App Store
+        uses: actions/cache@v4
+        with:
+          path: |
+            Vendor/pancakerestore/.build/ipatool
+            Vendor/pancakerestore/.build/unicorn-tci
+            Vendor/pancakerestore/.build/core
+          key: appstore-${{ hashFiles('Vendor/pancakerestore/Core/**', 'Vendor/pancakerestore/Scripts/**') }}
+
       - name: Compilation (cœur Rust + app)
         run: |
           set -o pipefail
@@ -83,7 +97,7 @@ jobs:
           fi
           # Notes : la section « ### <version> » du README.
           awk -v v="### $V" '$0==v{on=1; next} on && /^### /{exit} on && /^## /{exit} on{print}' README.md > notes.md
-          printf '\n**Mise à jour** : réglages de Solo › Mises à jour › Rechercher une mise à jour, ou installe `SideloadLocal.ipa` avec Sideloadly / AltStore (IPA non signée).\n' >> notes.md
+          printf '\n**Mise à jour** : Réglages › Mise à jour de Solo › Rechercher une mise à jour, ou installe `SideloadLocal.ipa` avec Sideloadly / AltStore (IPA non signée).\n' >> notes.md
           gh release create "v$V" build/SideloadLocal.ipa \
             --title "Solo $V" \
             --notes-file notes.md \

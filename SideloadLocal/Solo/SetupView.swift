@@ -77,6 +77,9 @@ struct SetupView: View {
         Section {
             if model.hasPairing {
                 done("Solo est relié à cet iPhone")
+                if OnDevicePairing.isSupported {
+                    NavigationLink("Relier de nouveau") { OnDevicePairingView(name: "Solo", replacing: true) { try model.savePairing($0) } }
+                }
             } else {
                 if OnDevicePairing.isSupported {
                     NavigationLink("Relier maintenant") {

@@ -244,38 +244,33 @@ private struct FeaturedTile: View {
     }
 }
 
-// MARK: - Store
+// MARK: - Accueil
 
-struct StoreView: View {
-    private enum Page { case discover, sources }
-
+struct HomeView: View {
     @EnvironmentObject private var model: AppModel
     @ObservedObject private var store = StoreModel.shared
     @ObservedObject private var downloads = DownloadManager.shared
-    @State private var page = UserDefaults.standard.string(forKey: StoreView.startKey) == "sources" ? Page.sources : .discover
-    /// Page affichée à l'ouverture : « store » ou « sources ».
-    static let startKey = "storeStart"
-    @State private var settingUp = false
-    @State private var adding = false
-    @State private var link = ""
     @State private var path: [StoreRoute] = []
-
-    private var featured: [StoreApp] {
-        let chosen = store.apps.filter(\.featured)
-        let list = (chosen.isEmpty ? store.apps.filter { !$0.app.screenshots.isEmpty } : chosen).prefix(6)
-        // Deux par ligne : pas de tuile seule à la fin.
-        return Array(list.count > 1 ? list.prefix(list.count / 2 * 2) : list)
-    }
-    private var recent: [StoreApp] {
-        Array(store.apps.filter { $0.date != nil }.sorted { ($0.date ?? .distantPast) > ($1.date ?? .distantPast) }.prefix(8))
-    }
+    @State private var settingUp = false
 
     var body: some View {
         NavigationStack(path: $path) {
             ScrollView {
-                VStack(alignment: .leading, spacing: 32) {
-                    header
-                    if page == .discover { discover } else { sources }
+                VStack(alignment: .leading, spacing: 28) {
+                    HStack(spacing: 10) {
+                        Text("Accueil").font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
+                        Spacer(minLength: 0)
+                        if !downloads.items.isEmpty {
+                            RoundButton(systemImage: "arrow.down", label: "Téléchargements") { path = [.downloads] }
+                        }
+                        RoundButton(systemImage: "magnifyingglass", label: "Rechercher") { path = [.store(searching: true)] }
+                    }
+                    HStack(spacing: 12) {
+                        action("Store", "bag.fill", .store(searching: false))
+                        action("Sources", "shippingbox.fill", .sources)
+                        action("Restaurer", "clock.arrow.circlepath", .restore)
+                    }
+                    content
                 }
                 .padding(.horizontal, 16)
                 .padding(.top, 8)
@@ -288,48 +283,107 @@ struct StoreView: View {
             }
             .toolbar(.hidden, for: .navigationBar)
             // Un lien vient d'être ajouté : on montre le Store, où ses apps arrivent.
-            .onChange(of: store.adding) { _, host in
-                guard host != nil else { return }
-                path = []
-                page = .discover
-            }
+            .onChange(of: store.adding) { _, host in if host != nil { path = [.store(searching: false)] } }
             .navigationDestination(for: StoreRoute.self) { StoreRouteView(route: $0) }
-            .modifier(AddSourceSheet(isPresented: $adding))
             .navigationDestination(isPresented: $settingUp) { SetupView() }
-            .task(id: SourceStore.userSources) { await store.load() }
-            // Retour de « Mes sources » : une source a pu être ajoutée.
-            .onAppear { Task { await store.load() } }
-            .refreshable {
-                await uninterrupted {
-                    await store.load(force: true)
-                    await model.checkAppUpdates(manual: true)
+            .task { await store.load() }
+        }
+    }
+
+    private func action(_ title: LocalizedStringKey, _ symbol: String, _ route: StoreRoute) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 24, style: .continuous)
+        return Button { path = [route] } label: {
+            VStack(spacing: 10) {
+                Image(systemName: symbol).font(.system(size: 24, weight: .semibold)).foregroundStyle(.tint).frame(height: 28)
+                Text(title).font(.subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 18)
+            .background(Color(.secondarySystemGroupedBackground), in: shape)
+            .overlay { shape.strokeBorder(Color.primary.opacity(0.06), lineWidth: 0.5) }
+            .contentShape(shape)
+        }
+        .buttonStyle(PressStyle())
+    }
+
+    @ViewBuilder private var content: some View {
+        CopiedLinkBanner()
+        if let update = model.latestKnownUpdate {
+            NoticeRow(text: "Solo \(update.version) est disponible", symbol: "arrow.down.circle.fill", tint: .green) { model.openUpdates() }
+        }
+        if !model.isReady {
+            NoticeRow(text: "Pour commencer : prépare Solo en quelques étapes", symbol: "sparkles", tint: .orange) { settingUp = true }
+        }
+        OnThisPhone()
+        if !model.appsWithUpdates.isEmpty {
+            VStack(alignment: .leading, spacing: 12) {
+                NavigationLink(value: StoreRoute.updates) {
+                    HStack {
+                        Label("Mises à jour des apps", systemImage: "arrow.down.app")
+                        Spacer()
+                        Text("\(model.appsWithUpdates.count)").foregroundStyle(.secondary)
+                        Image(systemName: "chevron.right").font(.footnote.bold()).foregroundStyle(.secondary)
+                    }
+                    .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
+                UpdateAllButton()
+            }
+            .modifier(StoreCard())
+        }
+        RecentlyAdded()
+    }
+}
+
+// MARK: - Store
+
+/// Apps de toutes les sources, avec la recherche en haut.
+struct StorePage: View {
+    @EnvironmentObject private var model: AppModel
+    @ObservedObject private var store = StoreModel.shared
+    @State private var query = ""
+    @State private var searching: Bool
+
+    /// `searching` : ouvre directement le clavier (loupe de l'accueil).
+    init(searching: Bool) { _searching = State(initialValue: searching) }
+
+    private var featured: [StoreApp] {
+        let chosen = store.apps.filter(\.featured)
+        let list = (chosen.isEmpty ? store.apps.filter { !$0.app.screenshots.isEmpty } : chosen).prefix(6)
+        // Deux par ligne : pas de tuile seule à la fin.
+        return Array(list.count > 1 ? list.prefix(list.count / 2 * 2) : list)
+    }
+    private var recent: [StoreApp] {
+        Array(store.apps.filter { $0.date != nil }.sorted { ($0.date ?? .distantPast) > ($1.date ?? .distantPast) }.prefix(8))
+    }
+
+    var body: some View {
+        let text = query.trimmingCharacters(in: .whitespaces)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 32) {
+                if text.isEmpty { discover } else { results(text) }
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 8)
+            .padding(.bottom, 32)
+        }
+        .background(Color(.systemGroupedBackground))
+        .navigationTitle("Store")
+        .navigationBarTitleDisplayMode(.inline)
+        .searchable(text: $query, isPresented: $searching, placement: .navigationBarDrawer(displayMode: .always), prompt: "Rechercher une app")
+        .task(id: SourceStore.userSources) { await store.load() }
+        .refreshable {
+            await uninterrupted {
+                await store.load(force: true)
+                await model.checkAppUpdates(manual: true)
             }
         }
     }
 
-    private var header: some View {
-        HStack(spacing: 10) {
-            title("Store", .discover)
-            title("Sources", .sources)
-            Spacer(minLength: 0)
-            RoundButton(systemImage: downloads.active.isEmpty ? "arrow.down" : "arrow.down.circle.fill", label: "Téléchargements") { path.append(.downloads) }
-        }
+    @ViewBuilder private func results(_ text: String) -> some View {
+        let found = Array(store.apps.filter { $0.matches(text) }.prefix(60))
+        if found.isEmpty { ContentUnavailableView.search(text: text) } else { DiscoverRows(items: found).modifier(StoreCard()) }
     }
-
-    private func title(_ text: LocalizedStringKey, _ target: Page) -> some View {
-        Button { page = target } label: {
-            Text(text)
-                .font(.largeTitle.weight(page == target ? .bold : .medium))
-                .foregroundStyle(page == target ? Color.primary : Color.secondary)
-                .lineLimit(1)
-                .minimumScaleFactor(0.6)
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(page == target ? [.isHeader, .isSelected] : [])
-    }
-
-    // MARK: Découvrir
 
     @ViewBuilder private var discover: some View {
         if let host = store.adding {
@@ -346,30 +400,6 @@ struct StoreView: View {
             Label(notice, systemImage: "checkmark.circle.fill").font(.subheadline.weight(.medium)).foregroundStyle(.green)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .modifier(StoreCard())
-        }
-        CopiedLinkBanner()
-        if let update = model.latestKnownUpdate {
-            NoticeRow(text: "Solo \(update.version) est disponible", symbol: "arrow.down.circle.fill", tint: .green) { model.openUpdates() }
-        }
-        if !model.isReady {
-            NoticeRow(text: "Pour commencer : prépare Solo en quelques étapes", symbol: "sparkles", tint: .orange) { settingUp = true }
-        }
-        OnThisPhone()
-        if !model.appsWithUpdates.isEmpty {
-            VStack(alignment: .leading, spacing: 12) {
-                NavigationLink(value: StoreRoute.sources) {
-                    HStack {
-                        Label("Mises à jour des apps", systemImage: "arrow.down.app")
-                        Spacer()
-                        Text("\(model.appsWithUpdates.count)").foregroundStyle(.secondary)
-                        Image(systemName: "chevron.right").font(.footnote.bold()).foregroundStyle(.secondary)
-                    }
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                UpdateAllButton()
-            }
-            .modifier(StoreCard())
         }
         if store.apps.isEmpty, store.adding == nil { empty }
         if !store.failed.isEmpty {
@@ -388,7 +418,6 @@ struct StoreView: View {
                 }
             }
         }
-        RecentlyAdded()
         if !recent.isEmpty {
             VStack(alignment: .leading, spacing: 14) {
                 HStack(alignment: .firstTextBaseline) {
@@ -417,45 +446,71 @@ struct StoreView: View {
                 Image(systemName: "bag").font(.largeTitle).foregroundStyle(.secondary)
                 Text(SourceStore.userSources.isEmpty ? "Ajoute une source pour remplir le Store." : "Aucune app dans tes sources.").font(.headline)
                 Text("Une source est un lien AltStore ou SideStore (.json) qui donne une liste d'apps.").font(.caption).foregroundStyle(.secondary)
-                Button("Ajouter une source") { adding = true }.buttonStyle(.accent)
+                NavigationLink(value: StoreRoute.sources) { Text("Ajouter une source") }.buttonStyle(.bordered).buttonBorderShape(.capsule)
             }
             .multilineTextAlignment(.center)
             .frame(maxWidth: .infinity)
             .modifier(StoreCard())
         }
     }
+}
 
-    // MARK: Sources
+// MARK: - Sources
 
-    @ViewBuilder private var sources: some View {
+struct SourcesPage: View {
+    @EnvironmentObject private var model: AppModel
+    @ObservedObject private var store = StoreModel.shared
+    @State private var link = ""
+
+    var body: some View {
         let links = SourceStore.userSources
-        VStack(alignment: .leading, spacing: 16) {
-            HStack(spacing: 10) {
-                TextField("Colle le lien d'un site ou d'une source", text: $link)
-                    .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
-                    .submitLabel(.done)
-                    .onSubmit(addLink)
-                Button("Ajouter", action: addLink)
-                    .buttonStyle(.accent).buttonBorderShape(.capsule)
-                    .disabled(link.trimmingCharacters(in: .whitespaces).isEmpty || store.adding != nil)
-            }
-            .modifier(StoreCard())
-            if !links.isEmpty {
-                VStack(spacing: 0) {
-                    ForEach(links, id: \.self) { link in
-                        sourceRow(link)
-                        if link != links.last { Divider().padding(.leading, 64) }
+        let proposed = SourceStore.builtin.filter { !links.contains($0.link) }
+        List {
+            Section {
+                HStack(spacing: 10) {
+                    TextField("Colle un lien", text: $link)
+                        .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+                        .submitLabel(.done)
+                        .onSubmit(addLink)
+                    Button("Ajouter", action: addLink)
+                        .buttonStyle(.accent).buttonBorderShape(.capsule)
+                        .disabled(link.trimmingCharacters(in: .whitespaces).isEmpty || store.adding != nil)
+                }
+            } footer: { Text("Un site, une source ou un dépôt GitHub : ses apps arrivent dans le Store.") }
+            Section {
+                ForEach(links, id: \.self) { link in
+                    let apps = store.apps.filter { $0.link == link }
+                    NavigationLink(value: StoreRoute.catalog(link)) {
+                        HStack(spacing: 12) {
+                            RemoteIcon(url: apps.first?.app.iconURL, size: 40)
+                            Text(SourceStore.name(link)).lineLimit(1)
+                            Spacer(minLength: 8)
+                            Text("\(apps.count) apps").font(.subheadline).foregroundStyle(.secondary)
+                        }
                     }
                 }
-                .modifier(StoreCard())
+                .onDelete { $0.map { links[$0] }.forEach(model.removeUserSource) }
+            } header: { Text("Mes sources") } footer: { Text("Glisse une source vers la gauche pour la supprimer.") }
+            if !proposed.isEmpty {
+                Section("Sources proposées") {
+                    ForEach(proposed) { source in
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(source.name)
+                                Text(source.about).font(.caption).foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Button { model.addUserSource(source.link) } label: { Image(systemName: "plus.circle.fill").font(.title3) }
+                                .buttonStyle(.borderless).accessibilityLabel("Ajouter")
+                        }
+                    }
+                }
             }
-            Button { adding = true } label: {
-                Text("Sources proposées").font(.headline).frame(maxWidth: .infinity).padding(.vertical, 6)
-            }
-            .buttonStyle(.bordered)
-            .buttonBorderShape(.capsule)
-            NavigationLink(value: StoreRoute.sources) { Text("Gérer les sources et les mises à jour").frame(maxWidth: .infinity) }
         }
+        .navigationTitle("Sources")
+        .navigationBarTitleDisplayMode(.inline)
+        .task(id: links) { await store.load() }
+        .refreshable { await store.load(force: true) }
     }
 
     private func addLink() {
@@ -463,30 +518,6 @@ struct StoreView: View {
         guard !text.isEmpty else { return }
         link = ""
         model.startLink(text)
-    }
-
-    private func sourceRow(_ link: String) -> some View {
-        let apps = store.apps.filter { $0.link == link }
-        return NavigationLink(value: StoreRoute.catalog(link)) {
-            HStack(spacing: 14) {
-                RemoteIcon(url: apps.first?.app.iconURL, size: 50)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(SourceStore.name(link)).font(.body.weight(.medium)).lineLimit(1)
-                    Text(URL(string: link)?.host ?? link).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
-                }
-                Spacer(minLength: 8)
-                Text("\(apps.count) apps").font(.subheadline).foregroundStyle(.secondary)
-                Image(systemName: "chevron.right").font(.footnote.bold()).foregroundStyle(.secondary)
-            }
-            .padding(.vertical, 8)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .contextMenu {
-            Button(role: .destructive) {
-                model.removeUserSource(link)
-            } label: { Label("Supprimer", systemImage: "trash") }
-        }
     }
 }
 
@@ -498,27 +529,5 @@ struct StoreCard: ViewModifier {
             .padding(.vertical, 10)
             .background(Color(.secondarySystemGroupedBackground), in: shape)
             .overlay { shape.strokeBorder(Color.primary.opacity(0.06), lineWidth: 0.5) }
-    }
-}
-
-// MARK: - Recherche
-
-/// Bouton rond de la barre du bas : cherche dans toutes les sources.
-struct StoreSearchView: View {
-    @ObservedObject private var store = StoreModel.shared
-    @State private var query = ""
-
-    var body: some View {
-        NavigationStack {
-            let text = query.trimmingCharacters(in: .whitespaces)
-            let found = text.isEmpty ? store.apps.sorted { $0.app.name.localizedStandardCompare($1.app.name) == .orderedAscending }
-                                     : store.apps.filter { $0.matches(text) }
-            List(found) { StoreRow(item: $0) }
-                .overlay { if found.isEmpty, !text.isEmpty { ContentUnavailableView.search(text: text) } }
-                .navigationTitle("Rechercher")
-                .searchable(text: $query, prompt: "Apps, développeurs")
-                .navigationDestination(for: StoreRoute.self) { StoreRouteView(route: $0) }
-                .task { await store.load() }
-        }
     }
 }
