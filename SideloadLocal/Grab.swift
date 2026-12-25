@@ -187,29 +187,23 @@ final class LinkScanner {
     /// Vérifie chaque lien trouvé.
     private func resolve(_ found: LinkGrabber.Found) async {
         for url in found.tweaks where !tweaks.contains(url) { tweaks.append(url) }
-        await withTaskGroup(of: (String, SourceClient.Catalog?).self) { group in
-            for url in found.sources.prefix(12) { group.addTask { (url.absoluteString, try? await SourceClient.catalog(url)) } }
-            for await (link, catalog) in group {
-                guard let catalog, !catalog.apps.isEmpty, !sources.contains(where: { $0.link == link }) else { continue }
-                sources.append((link, catalog))
-                for app in catalog.apps { known.formUnion(app.versions.map(\.url)) }
-            }
+        for (url, catalog) in await inParallel(Array(found.sources.prefix(12)), { try? await SourceClient.catalog($0) }) {
+            let source = url.absoluteString
+            guard let catalog, !catalog.apps.isEmpty, !sources.contains(where: { $0.link == source }) else { continue }
+            sources.append((source, catalog))
+            for app in catalog.apps { known.formUnion(app.versions.map(\.url)) }
         }
-        await withTaskGroup(of: (String, SourceVersions?).self) { group in
-            for repository in found.repositories.prefix(8) {
-                group.addTask {
-                    let name = repository.split(separator: "/").last.map(String.init) ?? repository
-                    return (repository, try? await SourceClient.githubVersions(repo: repository, appName: name))
-                }
-            }
-            for await (repository, result) in group {
-                let parts = repository.split(separator: "/").map(String.init)
-                guard let versions = result?.versions, !versions.isEmpty, parts.count == 2 else { continue }
-                let latest = versions.first { !$0.prerelease } ?? versions[0]
-                let app = SourceClient.CatalogApp(bundleID: latest.url.absoluteString, name: parts[1], developer: parts[0], subtitle: "",
-                                                  iconURL: URL(string: "https://github.com/\(parts[0]).png"), versions: [latest], about: latest.notes)
-                add([StoreApp(app: app, link: link, sourceName: "GitHub", featured: false, repository: repository)])
-            }
+        let releases = await inParallel(Array(found.repositories.prefix(8))) { repository -> SourceVersions? in
+            let name = repository.split(separator: "/").last.map(String.init) ?? repository
+            return try? await SourceClient.githubVersions(repo: repository, appName: name)
+        }
+        for (repository, result) in releases {
+            let parts = repository.split(separator: "/").map(String.init)
+            guard let versions = result?.versions, !versions.isEmpty, parts.count == 2 else { continue }
+            let latest = versions.first { !$0.prerelease } ?? versions[0]
+            let app = SourceClient.CatalogApp(bundleID: latest.url.absoluteString, name: parts[1], developer: parts[0], subtitle: "",
+                                              iconURL: URL(string: "https://github.com/\(parts[0]).png"), versions: [latest], about: latest.notes)
+            add([StoreApp(app: app, link: link, sourceName: "GitHub", featured: false, repository: repository)])
         }
         var files = found.apps
         for manifest in found.manifests.prefix(20) {
@@ -235,17 +229,13 @@ final class LinkScanner {
         let sorted = pages.filter { url in words.contains { url.path.lowercased().contains($0) } } + pages
         var chosen: [URL] = []
         for page in sorted where !chosen.contains(page) && chosen.count < 12 { chosen.append(page) }
-        return await withTaskGroup(of: LinkGrabber.Found.self) { group in
-            for page in chosen {
-                group.addTask {
-                    guard let result = try? await fetch(page) else { return LinkGrabber.Found() }
-                    return LinkGrabber.read(String(decoding: result.data, as: UTF8.self), base: result.url)
-                }
-            }
-            var all = LinkGrabber.Found()
-            for await found in group { all.merge(found) }
-            return all
+        let read = await inParallel(chosen) { page -> LinkGrabber.Found in
+            guard let result = try? await fetch(page) else { return LinkGrabber.Found() }
+            return LinkGrabber.read(String(decoding: result.data, as: UTF8.self), base: result.url)
         }
+        var all = LinkGrabber.Found()
+        for (_, found) in read { all.merge(found) }
+        return all
     }
 
     /// Lit une page (5 Mo au plus) ; rend aussi son adresse après les redirections.

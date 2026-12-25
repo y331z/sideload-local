@@ -185,25 +185,21 @@ struct AnisetteServersView: View {
 
     /// Temps de réponse de chaque serveur (GET /v3/client_info).
     private func testAll() async {
-        await withTaskGroup(of: (String, String).self) { group in
-            for url in Self.known {
-                group.addTask {
-                    let start = Date()
-                    guard let u = URL(string: url + "/v3/client_info") else { return (url, "Lien invalide") }
-                    var request = URLRequest(url: u)
-                    request.timeoutInterval = 8
-                    do {
-                        let (_, response) = try await URLSession.shared.data(for: request)
-                        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-                        let ms = Int(Date().timeIntervalSince(start) * 1000)
-                        return (url, status == 200 ? "OK · \(ms) ms" : "Erreur \(status)")
-                    } catch {
-                        return (url, "Injoignable")
-                    }
-                }
+        let answers = await inParallel(Self.known) { url -> String in
+            let start = Date()
+            guard let u = URL(string: url + "/v3/client_info") else { return "Lien invalide" }
+            var request = URLRequest(url: u)
+            request.timeoutInterval = 8
+            do {
+                let (_, response) = try await URLSession.shared.data(for: request)
+                let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+                let ms = Int(Date().timeIntervalSince(start) * 1000)
+                return status == 200 ? "OK · \(ms) ms" : "Erreur \(status)"
+            } catch {
+                return "Injoignable"
             }
-            for await (url, text) in group { results[url] = text }
         }
+        for (url, text) in answers { results[url] = text }
     }
 }
 

@@ -157,6 +157,11 @@ Structure :
 
 ## Nouveautés
 
+### 3.4.1
+
+- Corrigé : la 3.4.0 se fermait dès l'ouverture.
+- Le Store ne bloque plus l'écran quand les sources contiennent beaucoup d'apps.
+
 ### 3.4.0
 
 - **Restaurer** : remets une ancienne version d'une app de l'App Store, avec le compte Apple qui l'a déjà téléchargée. Le moteur vient de [PancakeRestore](https://github.com/alishat0/PancakeRestore). La connexion dépend des serveurs d'Apple et peut s'arrêter de marcher.

@@ -286,3 +286,16 @@ final class RemoteZipTests: XCTestCase {
         print("lu : \(pieces.reduce(0) { $0 + $1.data.count }) sur \(data.count)")
     }
 }
+
+final class ParallelTests: XCTestCase {
+    func testOrderAndParallelism() async {
+        let start = Date()
+        let results = await inParallel(Array(0..<20)) { n -> Int in
+            try? await Task.sleep(nanoseconds: UInt64(20 - n) * 10_000_000)
+            return n * 2
+        }
+        XCTAssertEqual(results.map(\.0), Array(0..<20))
+        XCTAssertEqual(results.map(\.1), (0..<20).map { $0 * 2 })
+        XCTAssertLessThan(Date().timeIntervalSince(start), 1.5)
+    }
+}

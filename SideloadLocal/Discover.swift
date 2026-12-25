@@ -287,8 +287,26 @@ struct HomeView: View {
             .navigationDestination(for: StoreRoute.self) { StoreRouteView(route: $0) }
             .navigationDestination(isPresented: $settingUp) { SetupView() }
             .task { await store.load() }
+            #if targetEnvironment(simulator)
+            .onAppear(perform: showTestedScreen)
+            #endif
         }
     }
+
+    #if targetEnvironment(simulator)
+    /// simulateur.sh ouvre chaque écran avec « -ecran … » pour vérifier qu'il s'affiche.
+    private func showTestedScreen() {
+        switch UserDefaults.standard.string(forKey: "ecran") {
+        case "store": path = [.store(searching: false)]
+        case "sources": path = [.sources]
+        case "restaurer": path = [.restore]
+        case "bibliotheque": model.tab = 0
+        case "reglages": model.tab = 5
+        case "gps": SoloModel.shared.open(.tool(.gps))
+        default: break
+        }
+    }
+    #endif
 
     private func action(_ title: LocalizedStringKey, _ symbol: String, _ route: StoreRoute) -> some View {
         let shape = RoundedRectangle(cornerRadius: 24, style: .continuous)

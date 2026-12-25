@@ -126,20 +126,16 @@ final class StoreModel: ObservableObject {
         let websites = links.filter { pages[$0] != nil }
         var unreachable: [String] = []
         var unknown: [String] = []
-        await withTaskGroup(of: (String, Result<SourceClient.Catalog, Error>).self) { group in
-            for link in links where pages[link] == nil {
-                group.addTask {
-                    guard let url = URL(string: link) else { return (link, .failure(EngineError(message: "Lien invalide."))) }
-                    do { return (link, .success(try await SourceClient.catalog(url))) } catch { return (link, .failure(error)) }
-                }
-            }
-            for await (link, result) in group {
-                switch result {
-                case .success(let catalog): contents[link] = Self.content(catalog, link)
-                case .failure(let error):
-                    // Une page web, pas une source (par exemple après la restauration d'une sauvegarde).
-                    if (error as NSError).domain == NSCocoaErrorDomain, contents[link] == nil { unknown.append(link) } else { unreachable.append(link) }
-                }
+        let answers = await inParallel(links.filter { pages[$0] == nil }) { link -> Result<SourceClient.Catalog, Error> in
+            guard let url = URL(string: link) else { return .failure(EngineError(message: "Lien invalide.")) }
+            do { return .success(try await SourceClient.catalog(url)) } catch { return .failure(error) }
+        }
+        for (link, result) in answers {
+            switch result {
+            case .success(let catalog): contents[link] = Self.content(catalog, link)
+            case .failure(let error):
+                // Une page web, pas une source (par exemple après la restauration d'une sauvegarde).
+                if (error as NSError).domain == NSCocoaErrorDomain, contents[link] == nil { unknown.append(link) } else { unreachable.append(link) }
             }
         }
         rebuild()
@@ -229,15 +225,14 @@ final class StoreModel: ObservableObject {
     private func complete(_ link: String) async {
         let missing = (contents[link]?.apps ?? []).filter { $0.files == nil }.compactMap { $0.app.versions.first?.url }
         guard !missing.isEmpty else { return }
-        await withTaskGroup(of: (URL, RemoteDetails?).self) { group in
-            for file in missing { group.addTask { (file, await RemoteIPA.shared.details(file)) } }
-            for await (file, details) in group {
-                // La source a pu être supprimée entre-temps.
-                guard let details, let i = contents[link]?.apps.firstIndex(where: { $0.app.versions.first?.url == file }),
-                      let item = contents[link]?.apps[i] else { continue }
-                contents[link]?.apps[i] = item.completed(with: details)
-                rebuild()
-            }
+        // Trois IPA à la fois (limite de RemoteIPA) ; chaque ligne se complète dès que la sienne est lue.
+        let reading = missing.map { file in (file, Task { await RemoteIPA.shared.details(file) }) }
+        for (file, task) in reading {
+            // La source a pu être supprimée entre-temps.
+            guard let details = await task.value, let i = contents[link]?.apps.firstIndex(where: { $0.app.versions.first?.url == file }),
+                  let item = contents[link]?.apps[i] else { continue }
+            contents[link]?.apps[i] = item.completed(with: details)
+            rebuild()
         }
         guard let list = contents[link]?.apps, pages[link] != nil else { return }
         pages[link]?.apps = list

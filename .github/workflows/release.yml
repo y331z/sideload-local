@@ -6,7 +6,7 @@ name: Release
 on:
   push:
     branches: [main, "claude/**"]
-    paths-ignore: ["README.md", "LICENSE", "docs/**", "simulateur.sh", ".github/workflows/simulateur.yml"]
+    paths-ignore: ["README.md", "LICENSE", "docs/**"]
   workflow_dispatch:
 
 permissions:
@@ -30,7 +30,7 @@ jobs:
           xcodebuild -version
 
       - name: Rust pour iOS
-        run: rustup target add aarch64-apple-ios
+        run: rustup target add aarch64-apple-ios aarch64-apple-ios-sim
 
       - name: Cache Cargo
         uses: actions/cache@v4
@@ -39,7 +39,7 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             core/target
-          key: cargo-ios-${{ hashFiles('core/Cargo.lock') }}
+          key: cargo-ios-sim-${{ hashFiles('core/Cargo.lock') }}
 
       - uses: actions/setup-go@v5
         with:
@@ -53,7 +53,7 @@ jobs:
             Vendor/pancakerestore/.build/ipatool
             Vendor/pancakerestore/.build/unicorn-tci
             Vendor/pancakerestore/.build/core
-          key: appstore-${{ hashFiles('Vendor/pancakerestore/Core/**', 'Vendor/pancakerestore/Scripts/**') }}
+          key: appstore-sim-${{ hashFiles('Vendor/pancakerestore/Core/**', 'Vendor/pancakerestore/Scripts/**') }}
 
       - name: Compilation (cœur Rust + app)
         run: |
@@ -69,6 +69,18 @@ jobs:
           done
           tail -60 build.log | sed 's/^/::notice title=Fin du journal::/' | tail -30
           exit 1
+
+      # La 3.4.0 se fermait dès l'ouverture : rien n'est publié sans avoir démarré pour de vrai.
+      - name: Démarrage dans un simulateur d'iPhone
+        run: |
+          set -o pipefail
+          ./simulateur.sh 2>&1 | tee sim.log | cut -c1-200000
+
+      - name: Résultat du démarrage (annotations)
+        if: always()
+        run: |
+          [ -f sim.log ] || exit 0
+          grep -E "^OK :|^error:" sim.log | cut -c1-300 | head -40 | while IFS= read -r l; do echo "::notice title=Simulateur::$l"; done
 
       - name: Version
         id: version

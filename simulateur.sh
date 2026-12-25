@@ -23,17 +23,23 @@ xcrun simctl boot "$DEVICE"; xcrun simctl bootstatus "$DEVICE" -b > /dev/null
 xcrun simctl install "$DEVICE" "$APP"
 REPORTS=$HOME/Library/Logs/DiagnosticReports
 FAILED=0
-# $1 : nom de l'essai. L'app doit être encore là 20 secondes plus tard.
+# $1 : nom de l'essai ; le reste : options de l'app. Elle doit être encore là 12 secondes plus tard.
 try() {
-  PID=$(xcrun simctl launch --terminate-running-process "$DEVICE" $ID | awk '{print $2}')
-  sleep 3; xcrun simctl io "$DEVICE" screenshot "$OUT/$1-3s.png" > /dev/null 2>&1
-  sleep 17; xcrun simctl io "$DEVICE" screenshot "$OUT/$1-20s.png" > /dev/null 2>&1
+  NAME=$1; shift
+  PID=$(xcrun simctl launch --terminate-running-process "$DEVICE" $ID "$@" -AppleLanguages "(fr)" | awk '{print $2}')
+  sleep 12; xcrun simctl io "$DEVICE" screenshot "$OUT/$NAME.png" > /dev/null 2>&1
+  set -- "$NAME"
   if kill -0 "$PID" 2>/dev/null; then echo "OK : $1"; else echo "error: Solo s'est fermée toute seule ($1)"; FAILED=1; fi
 }
 try "premier-lancement"
 try "deuxieme-lancement"
 echo -n "https://apps.altstore.io" | xcrun simctl pbcopy "$DEVICE"
 try "lien-copie"
+for SCREEN in store sources restaurer bibliotheque reglages gps; do try "$SCREEN" -ecran $SCREEN; done
+# Captures réduites, écrites dans le journal : on peut les relire sans télécharger l'artefact.
+for f in "$OUT"/{lien-copie,store,sources,restaurer,bibliotheque,reglages,gps}.png; do
+  sips -Z 900 -s format jpeg -s formatOptions 55 "$f" --out "${f%.png}.jpg" > /dev/null 2>&1 && echo "CAPTURE $(basename "$f" .png) $(base64 -i "${f%.png}.jpg" | tr -d '\n')"
+done
 sleep 5
 cp "$REPORTS"/SideloadLocal*.ips "$OUT/" 2>/dev/null
 xcrun simctl spawn "$DEVICE" log show --last 3m --style compact --predicate 'process == "SideloadLocal"' > "$OUT/systeme.log" 2>/dev/null
