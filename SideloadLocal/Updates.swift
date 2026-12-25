@@ -120,6 +120,14 @@ enum SourceClient {
         return iso.date(from: String(text.prefix(10)))
     }
 
+    /// Texte recopié au format de Swift. Celui de JSONSerialization reste au format d'Objective-C :
+    /// comparer des centaines d'apps bloquait l'interface plusieurs secondes.
+    private static func text(_ value: Any?) -> String? {
+        guard var text = value as? String else { return nil }
+        text.makeContiguousUTF8()
+        return text
+    }
+
     private static func int64(_ value: Any?) -> Int64 {
         (value as? NSNumber)?.int64Value ?? 0
     }
@@ -213,29 +221,29 @@ enum SourceClient {
     /// Lit une source AltStore (format « apps » avec « versions », ou ancien format à plat).
     static func catalog(_ url: URL) async throws -> Catalog {
         guard let root = try await json(url) as? [String: Any] else { throw EngineError(message: "Ce lien n'est pas une source AltStore (JSON).") }
-        let name = root["name"] as? String ?? url.host ?? "Source"
+        let name = text(root["name"]) ?? url.host ?? "Source"
         let apps: [CatalogApp] = (root["apps"] as? [[String: Any]] ?? []).compactMap { app in
-            guard let bundleID = (app["bundleIdentifier"] ?? app["bundleID"]) as? String else { return nil }
+            guard let bundleID = text(app["bundleIdentifier"] ?? app["bundleID"]) else { return nil }
             var versions: [AvailableVersion] = []
             for v in app["versions"] as? [[String: Any]] ?? [] {
                 guard let link = v["downloadURL"] as? String, let file = URL(string: link) else { continue }
-                versions.append(AvailableVersion(version: v["version"] as? String ?? "?", url: file, date: date(v["date"]),
-                                                 notes: v["localizedDescription"] as? String ?? "", size: int64(v["size"]),
+                versions.append(AvailableVersion(version: text(v["version"]) ?? "?", url: file, date: date(v["date"]),
+                                                 notes: text(v["localizedDescription"]) ?? "", size: int64(v["size"]),
                                                  sourceName: name))
             }
             if versions.isEmpty, let link = app["downloadURL"] as? String, let file = URL(string: link) {
-                versions.append(AvailableVersion(version: app["version"] as? String ?? "?", url: file, date: date(app["versionDate"]),
-                                                 notes: app["versionDescription"] as? String ?? "", size: int64(app["size"]),
+                versions.append(AvailableVersion(version: text(app["version"]) ?? "?", url: file, date: date(app["versionDate"]),
+                                                 notes: text(app["versionDescription"]) ?? "", size: int64(app["size"]),
                                                  sourceName: name))
             }
-            let about = app["localizedDescription"] as? String ?? ""
-            return CatalogApp(bundleID: bundleID, name: app["name"] as? String ?? bundleID,
-                              developer: app["developerName"] as? String ?? "",
-                              subtitle: app["subtitle"] as? String ?? (app["localizedDescription"] as? String ?? ""),
+            let about = text(app["localizedDescription"]) ?? ""
+            return CatalogApp(bundleID: bundleID, name: text(app["name"]) ?? bundleID,
+                              developer: text(app["developerName"]) ?? "",
+                              subtitle: text(app["subtitle"]) ?? about,
                               iconURL: (app["iconURL"] as? String).flatMap(URL.init(string:)), versions: versions,
                               about: about, category: (app["category"] as? String ?? "").lowercased(), screenshots: screenshots(app),
                               minimumOS: (app["versions"] as? [[String: Any]])?.first?["minOSVersion"] as? String ?? app["minOSVersion"] as? String,
-                              tint: app["tintColor"] as? String)
+                              tint: text(app["tintColor"]))
         }
         return Catalog(name: name, apps: apps, featured: root["featuredApps"] as? [String] ?? [])
     }

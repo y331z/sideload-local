@@ -45,6 +45,20 @@ struct StoreApp: Identifiable, Hashable, Codable {
         return repository.map { UpdateSource(kind: .github, location: $0) } ?? UpdateSource(kind: .altstore, location: link)
     }
 
+    /// Ce qui suffit à distinguer deux apps : SwiftUI compare toute la liste à chaque affichage,
+    /// et lire chaque description et chaque note de version serait trop long.
+    static func == (a: StoreApp, b: StoreApp) -> Bool {
+        a.app.bundleID == b.app.bundleID && a.app.name == b.app.name && a.app.iconURL == b.app.iconURL && a.link == b.link
+            && a.app.versions.first?.url == b.app.versions.first?.url && a.app.versions.first?.version == b.app.versions.first?.version
+            && a.files == b.files
+    }
+
+    func hash(into hasher: inout Hasher) {
+        hasher.combine(link)
+        hasher.combine(app.bundleID)
+        hasher.combine(app.versions.first?.url)
+    }
+
     var date: Date? { app.versions.first?.date }
     /// « Auteur 1.2.0 »
     var caption: String {
