@@ -11,6 +11,9 @@ struct ReleaseNote: Identifiable {
 
 enum ReleaseNotes {
     static let all: [ReleaseNote] = [
+        ReleaseNote(version: "3.5.0",
+                    new: ["Restaurer : un catalogue des apps les plus populaires de ton pays, rangées dans les catégories de l'App Store. La recherche est toujours en haut."],
+                    fixes: []),
         ReleaseNote(version: "3.4.3",
                     new: [],
                     fixes: ["Signature : si la connexion à Apple se coupe, Solo réessaie tout seul au lieu d'échouer."]),

@@ -299,3 +299,22 @@ final class ParallelTests: XCTestCase {
         XCTAssertLessThan(Date().timeIntervalSince(start), 1.5)
     }
 }
+
+final class StoreChartsTests: XCTestCase {
+    private let entry = """
+    {"im:name":{"label":"App Une"},"im:image":[{"label":"https://a.fr/53.png"},{"label":"https://a.fr/100.png"}],"im:price":{"label":"Obtenir","attributes":{"amount":"0.00","currency":"EUR"}},"im:artist":{"label":"Studio"},"id":{"label":"https://apps.apple.com/fr/app/id42","attributes":{"im:id":"42","im:bundleId":"com.a.une"}}}
+    """
+
+    func testChart() throws {
+        let expected = ChartApp(id: 42, bundleID: "com.a.une", name: "App Une", developer: "Studio", icon: URL(string: "https://a.fr/100.png"), isFree: true)
+        // Une liste, puis une seule app (sans liste), puis rien.
+        for (json, result) in [("{\"feed\":{\"entry\":[\(entry)]}}", [expected]), ("{\"feed\":{\"entry\":\(entry)}}", [expected]), ("{\"feed\":{}}", [])] {
+            XCTAssertEqual(ChartApp.parse(try JSONSerialization.jsonObject(with: Data(json.utf8))), result)
+        }
+    }
+
+    func testAddresses() {
+        XCTAssertEqual(StoreGenre.social.chart(country: "FR")?.absoluteString, "https://itunes.apple.com/fr/rss/topfreeapplications/limit=100/genre=6005/json")
+        XCTAssertEqual(StoreGenre.all.chart(country: "be", limit: 10)?.absoluteString, "https://itunes.apple.com/be/rss/topfreeapplications/limit=10/json")
+    }
+}

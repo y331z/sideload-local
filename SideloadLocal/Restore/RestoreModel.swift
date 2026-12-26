@@ -46,6 +46,10 @@ final class RestoreModel: ObservableObject {
     @Published private(set) var results: [RestoreApp] = []
     @Published private(set) var searching = false
 
+    /// Classements déjà lus, par catégorie.
+    @Published private(set) var charts: [StoreGenre: [RestoreApp]] = [:]
+    @Published private(set) var chartProblem: String?
+
     @Published private(set) var versions: [RestoreVersion] = []
     @Published private(set) var loadingVersions = false
     /// L'app est gratuite et n'a jamais été prise avec ce compte.
@@ -105,7 +109,7 @@ final class RestoreModel: ObservableObject {
         // Lien de l'App Store (« …/id123456 ») ou numéro : l'app exacte. Sinon, par nom.
         let link = text.range(of: #"(?<=/id)\d+"#, options: .regularExpression).map { String(text[$0]) }
         let id = link ?? (Int64(text) != nil ? text : nil)
-        var items = [URLQueryItem(name: "country", value: (Locale.current.region?.identifier ?? "FR").lowercased())]
+        var items = [URLQueryItem(name: "country", value: Self.country)]
         items += id.map { [URLQueryItem(name: "id", value: $0)] }
             ?? [URLQueryItem(name: "term", value: text), URLQueryItem(name: "entity", value: "software"), URLQueryItem(name: "limit", value: "25")]
         var address = URLComponents(string: "https://itunes.apple.com/" + (id == nil ? "search" : "lookup"))
@@ -120,6 +124,32 @@ final class RestoreModel: ObservableObject {
             }
             if results.isEmpty { error = String(localized: "Aucune app trouvée.") }
         } catch { report(error) }
+    }
+
+    func clearSearch() {
+        results = []
+        error = nil
+    }
+
+    // MARK: Catalogue
+
+    private static var country: String { (Locale.current.region?.identifier ?? "FR").lowercased() }
+
+    /// Les apps les plus téléchargées d'une catégorie, dans le pays de l'iPhone.
+    func loadChart(_ genre: StoreGenre, force: Bool = false) async {
+        guard force || charts[genre] == nil else { return }
+        chartProblem = nil
+        do {
+            guard let url = genre.chart(country: Self.country) else { return }
+            let list = ChartApp.parse(try await SourceClient.json(url)).map {
+                RestoreApp(id: $0.id, bundleID: $0.bundleID, name: $0.name, developer: $0.developer, icon: $0.icon, isFree: $0.isFree)
+            }
+            guard !list.isEmpty else { throw EngineError(message: String(localized: "Le classement est vide pour cette catégorie.")) }
+            charts[genre] = list
+        } catch {
+            // Une catégorie quittée avant la fin n'est pas une erreur.
+            if !Task.isCancelled { chartProblem = error.localizedDescription }
+        }
     }
 
     // MARK: Versions

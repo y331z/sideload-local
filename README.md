@@ -157,6 +157,10 @@ Structure :
 
 ## Nouveautés
 
+### 3.5.0
+
+- **Restaurer** : catalogue des apps gratuites les plus populaires du pays, dans les 25 catégories de l'App Store. La recherche par nom ou par lien reste en haut. La connexion au compte se fait en ouvrant une app.
+
 ### 3.4.3
 
 - Signature : si la connexion à Apple se coupe (« tls handshake eof », fréquent en données mobiles), Solo réessaie jusqu'à 6 fois au lieu d'échouer.
