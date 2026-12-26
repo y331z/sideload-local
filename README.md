@@ -157,6 +157,10 @@ Structure :
 
 ## Nouveautés
 
+### 3.5.2
+
+- Restaurer : le catalogue et la recherche suivent le pays où se trouve l'iPhone (d'après son fuseau horaire), et plus la région choisie dans Réglages.
+
 ### 3.5.1
 
 - Restaurer : le catalogue ne reste plus bloqué sur « Chargement… ».

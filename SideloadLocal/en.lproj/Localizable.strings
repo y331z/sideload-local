@@ -819,8 +819,8 @@
 "Graphisme et design" = "Graphics & Design";
 "Référence" = "Reference";
 "Médecine" = "Medical";
-"Les plus populaires" = "Most popular";
+"Les plus populaires : %@" = "Most popular: %@";
 "Résultats" = "Results";
 "Chargement…" = "Loading…";
 "Le classement est vide pour cette catégorie." = "The chart is empty for this category.";
-"Classement d'Apple dans ton pays. Pour restaurer une app, il faut l'avoir déjà téléchargée avec ton compte ; une app gratuite peut être ajoutée au moment de choisir la version." = "Apple's chart in your country. To restore an app, you need to have downloaded it before with your account; a free app can be added when you choose the version.";
+"Classement d'Apple dans le pays où tu es. Pour restaurer une app, il faut l'avoir déjà téléchargée avec ton compte ; une app gratuite peut être ajoutée au moment de choisir la version." = "Apple's chart for the country you're in. To restore an app, you need to have downloaded it before with your account; a free app can be added when you choose the version.";

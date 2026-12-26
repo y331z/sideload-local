@@ -318,3 +318,17 @@ final class StoreChartsTests: XCTestCase {
         XCTAssertEqual(StoreGenre.all.chart(country: "be", limit: 10)?.absoluteString, "https://itunes.apple.com/be/rss/topfreeapplications/limit=10/json")
     }
 }
+
+final class HomeCountryTests: XCTestCase {
+    func testCountry() {
+        // Région des réglages sur les États-Unis, mais iPhone en France.
+        XCTAssertEqual(HomeCountry.code(timeZone: "Europe/Paris", region: "US"), "fr")
+        for (zone, country) in [("Europe/Brussels", "be"), ("Europe/Zurich", "ch"), ("America/Toronto", "ca"), ("Africa/Algiers", "dz"),
+                                ("Africa/Casablanca", "ma"), ("Indian/Reunion", "fr"), ("America/Guadeloupe", "fr"), ("Europe/Monaco", "fr"), ("Asia/Dhaka", "us"), ("America/New_York", "us"), ("Asia/Calcutta", "in")] {
+            XCTAssertEqual(HomeCountry.code(timeZone: zone, region: "US"), country, zone)
+        }
+        XCTAssertEqual(HomeCountry.code(timeZone: "GMT", region: "BE"), "be")
+        XCTAssertEqual(HomeCountry.code(timeZone: "GMT", region: "RE"), "fr")
+        XCTAssertEqual(HomeCountry.code(timeZone: "GMT", region: nil), "fr")
+    }
+}

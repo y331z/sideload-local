@@ -134,7 +134,9 @@ final class RestoreModel: ObservableObject {
 
     // MARK: Catalogue
 
-    private static var country: String { (Locale.current.region?.identifier ?? "FR").lowercased() }
+    static let country = HomeCountry.code(region: Locale.current.region?.identifier)
+    /// « France », dans la langue de l'app.
+    static var countryName: String { Locale.current.localizedString(forRegionCode: country) ?? country.uppercased() }
 
     /// Les apps les plus téléchargées d'une catégorie, dans le pays de l'iPhone.
     ///
@@ -159,7 +161,7 @@ final class RestoreModel: ObservableObject {
             }
             guard !list.isEmpty else { throw EngineError(message: String(localized: "Le classement est vide pour cette catégorie.")) }
             charts[genre] = list
-            AppModel.shared.append("Classement App Store (\(genre)) : \(list.count) apps en \(String(format: "%.1f", Date().timeIntervalSince(start))) s.")
+            AppModel.shared.append("Classement App Store (\(genre), \(Self.country)) : \(list.count) apps en \(String(format: "%.1f", Date().timeIntervalSince(start))) s.")
         } catch {
             chartProblem = error.localizedDescription
             AppModel.shared.append("Classement App Store (\(genre)), erreur : \(error.localizedDescription)")

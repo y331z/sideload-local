@@ -65,8 +65,8 @@ struct RestoreView: View {
             } else {
                 HStack(spacing: 10) { ProgressView(); Text("Chargement…").foregroundStyle(.secondary) }
             }
-        } header: { Text("Les plus populaires") } footer: {
-            Text("Classement d'Apple dans ton pays. Pour restaurer une app, il faut l'avoir déjà téléchargée avec ton compte ; une app gratuite peut être ajoutée au moment de choisir la version.")
+        } header: { Text("Les plus populaires : \(RestoreModel.countryName)") } footer: {
+            Text("Classement d'Apple dans le pays où tu es. Pour restaurer une app, il faut l'avoir déjà téléchargée avec ton compte ; une app gratuite peut être ajoutée au moment de choisir la version.")
         }
     }
 
