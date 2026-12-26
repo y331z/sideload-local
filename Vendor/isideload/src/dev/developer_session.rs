@@ -109,7 +109,7 @@ impl DeveloperSession {
         let mut attempt: u32 = 0;
         let response = loop {
             attempt += 1;
-            let response = self
+            let sent = self
                 .client
                 .post(url)?
                 .body(plist_to_xml_string(&body))
@@ -119,7 +119,20 @@ impl DeveloperSession {
                         .context("Failed to get anisette headers")?,
                 )
                 .send()
-                .await?;
+                .await;
+            let response = match sent {
+                Ok(response) => response,
+                // Connexion coupée avant l'envoi (« tls handshake eof », réseau mobile, VPN) :
+                // Apple n'a rien reçu, on peut recommencer sans risque de doublon. Une liste
+                // peut toujours être redemandée.
+                Err(e) if attempt <= 6 && (e.is_connect() || url.contains("/list")) => {
+                    let delay = GrandSlam::retry_delay(attempt);
+                    warn!("Apple : connexion coupée ({e}), nouvel essai dans {delay:?}");
+                    GrandSlam::sleep(delay).await;
+                    continue;
+                }
+                Err(e) => return Err(e.into()),
+            };
             let status = response.status();
             let transient = GrandSlam::is_transient(status) || status == reqwest::StatusCode::TOO_MANY_REQUESTS;
             if !transient || attempt > 4 {

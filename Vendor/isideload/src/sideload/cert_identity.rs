@@ -131,6 +131,11 @@ impl CertificateIdentity {
         }
 
         if let Err(e) = found {
+            // Solo : sans la liste, impossible de savoir si le certificat existe déjà. En demander
+            // un autre pourrait remplacer celui qui sert aux apps déjà installées.
+            if format!("{e:?}").contains("Failed to list") {
+                return Err(e);
+            }
             error!("Failed to check for matching certificate: {:?}", e);
         }
         info!("Requesting new certificate");

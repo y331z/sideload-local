@@ -587,9 +587,18 @@ final class AppModel: ObservableObject {
         return list[(i + 1) % list.count]
     }
 
+    /// La liaison avec Apple s'est coupée en route (réseau faible, VPN) : rien à voir avec le compte.
+    static func isNetworkCut(_ text: String) -> Bool {
+        text.contains("hyper_util") && text.contains("Connect") && !text.contains("anisette")
+    }
+    static var networkCut: String {
+        String(localized: "La connexion à Apple s'est coupée. Passe en Wi‑Fi si tu peux, coupe et rallume le VPN, puis réessaie.")
+    }
+
     /// Erreur de connexion en clair ; le détail technique reste dans le journal.
     static func loginProblem(_ error: Error) -> String {
         let text = error.localizedDescription
+        if isNetworkCut(text) { return networkCut }
         if text.contains("-29004") {
             return String(localized: "Apple refuse pour l'instant l'appareil présenté par Solo (erreur -29004). Ton compte, ton mot de passe et le VPN ne sont pas en cause. Réessaie dans une heure ou deux.")
         }
@@ -1160,7 +1169,7 @@ final class AppModel: ObservableObject {
             return true
         } catch {
             report(error)
-            lastError = error.localizedDescription
+            lastError = Self.isNetworkCut(error.localizedDescription) ? Self.networkCut : error.localizedDescription
             return false
         }
     }
@@ -1244,7 +1253,9 @@ final class AppModel: ObservableObject {
             if UIApplication.shared.applicationState == .active, wifiPrompt == nil { wifiPrompt = WiFiPrompt(queued: nil) }
             return
         }
-        if text.contains("PermissionDenied") || text.contains("not permitted") {
+        if Self.isNetworkCut(text) {
+            append("→ " + Self.networkCut)
+        } else if text.contains("PermissionDenied") || text.contains("not permitted") {
             append("→ Autorise Solo dans Réglages › Confidentialité et sécurité › Réseau local.")
         } else if text.contains("Tunnel Remote Pairing") {
             append(NetworkMonitor.shared.diagnostic)

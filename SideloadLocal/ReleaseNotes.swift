@@ -11,6 +11,9 @@ struct ReleaseNote: Identifiable {
 
 enum ReleaseNotes {
     static let all: [ReleaseNote] = [
+        ReleaseNote(version: "3.4.3",
+                    new: [],
+                    fixes: ["Signature : si la connexion à Apple se coupe, Solo réessaie tout seul au lieu d'échouer."]),
         ReleaseNote(version: "3.4.2",
                     new: [],
                     fixes: ["Connexion au compte Apple : Solo passe les nouveaux refus d'Apple (erreurs -29004 et -20970). La première connexion peut prendre 2 minutes.",

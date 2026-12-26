@@ -1,6 +1,6 @@
 [package]
 name = "sideload-core"
-version = "3.4.2"
+version = "3.4.3"
 edition = "2024"
 license = "MIT"
 description = "Cœur de Solo : connexion Apple ID, signature et installation d'IPA via le tunnel Remote Pairing"

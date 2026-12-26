@@ -52,12 +52,20 @@ impl GrandSlam {
         base_headers: HeaderMap,
     ) -> Result<Dictionary, Report> {
         debug!("Fetching URL bag from GrandSlam");
-        let resp = client
-            .get(URL_BAG)
-            .headers(base_headers)
-            .send()
-            .await
-            .context("Failed to fetch URL Bag")?
+        // Simple lecture : on peut la refaire si la connexion se coupe.
+        let mut attempt: u32 = 0;
+        let resp = loop {
+            attempt += 1;
+            match client.get(URL_BAG).headers(base_headers.clone()).send().await {
+                Err(e) if attempt <= 4 => {
+                    let delay = Self::retry_delay(attempt);
+                    warn!("Apple : connexion coupée ({e}), nouvel essai dans {delay:?}");
+                    Self::sleep(delay).await;
+                }
+                other => break other,
+            }
+        }
+        .context("Failed to fetch URL Bag")?
             .text()
             .await
             .context("Failed to read URL Bag response text")?;

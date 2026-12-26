@@ -800,3 +800,4 @@
 "Apple vérifie l'appareil : jusqu'à 2 minutes, garde Solo ouverte…" = "Apple is checking the device: up to 2 minutes, keep Solo open…";
 "Apple refuse pour l'instant l'appareil présenté par Solo (erreur -29004). Ton compte, ton mot de passe et le VPN ne sont pas en cause. Réessaie dans une heure ou deux." = "Apple currently rejects the device Solo presents (error -29004). Your account, password and VPN are not to blame. Try again in an hour or two.";
 "Apple refuse cette connexion (erreur -20970). Vérifie l'adresse e-mail, puis cherche une mise à jour de Solo." = "Apple rejects this sign-in (error -20970). Check the email address, then look for a Solo update.";
+"La connexion à Apple s'est coupée. Passe en Wi‑Fi si tu peux, coupe et rallume le VPN, puis réessaie." = "The connection to Apple dropped. Switch to Wi‑Fi if you can, turn the VPN off and on, then try again.";
