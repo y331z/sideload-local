@@ -36,6 +36,10 @@ try "deuxieme-lancement"
 echo -n "https://apps.altstore.io" | xcrun simctl pbcopy "$DEVICE"
 try "lien-copie"
 for SCREEN in store sources restaurer bibliotheque reglages gps; do try "$SCREEN" -ecran $SCREEN; done
+# Le catalogue de Restaurer doit vraiment se remplir.
+JOURNAL="$(xcrun simctl get_app_container "$DEVICE" $ID data)/Library/Application Support/journal.log"
+grep -h "Classement App Store" "$JOURNAL" | sed 's/^/JOURNAL /'
+if grep -q "Classement App Store.* apps en" "$JOURNAL"; then echo "OK : catalogue"; else echo "error: le catalogue de Restaurer ne s'est pas chargé"; FAILED=1; fi
 # Captures réduites, écrites dans le journal : on peut les relire sans télécharger l'artefact.
 for f in "$OUT"/{lien-copie,store,sources,restaurer,bibliotheque,reglages,gps}.png; do
   sips -Z 900 -s format jpeg -s formatOptions 55 "$f" --out "${f%.png}.jpg" > /dev/null 2>&1 && echo "CAPTURE $(basename "$f" .png) $(base64 -i "${f%.png}.jpg" | tr -d '\n')"

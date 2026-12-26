@@ -83,7 +83,11 @@ struct SoloApp: App {
                 default: break
                 }
             }
-            .task { if model.autoRefresh { model.requestNotifications() } }
+            .task {
+                #if !targetEnvironment(simulator) // la question d'iOS cacherait les captures de simulateur.sh
+                if model.autoRefresh { model.requestNotifications() }
+                #endif
+            }
         }
     }
 }

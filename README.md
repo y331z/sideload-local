@@ -157,6 +157,10 @@ Structure :
 
 ## Nouveautés
 
+### 3.5.1
+
+- Restaurer : le catalogue ne reste plus bloqué sur « Chargement… ».
+
 ### 3.5.0
 
 - **Restaurer** : catalogue des apps gratuites les plus populaires du pays, dans les 25 catégories de l'App Store. La recherche par nom ou par lien reste en haut. La connexion au compte se fait en ouvrant une app.

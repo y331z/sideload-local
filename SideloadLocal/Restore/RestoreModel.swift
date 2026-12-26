@@ -49,6 +49,7 @@ final class RestoreModel: ObservableObject {
     /// Classements déjà lus, par catégorie.
     @Published private(set) var charts: [StoreGenre: [RestoreApp]] = [:]
     @Published private(set) var chartProblem: String?
+    private var chartTasks: [StoreGenre: Task<Void, Never>] = [:]
 
     @Published private(set) var versions: [RestoreVersion] = []
     @Published private(set) var loadingVersions = false
@@ -136,9 +137,21 @@ final class RestoreModel: ObservableObject {
     private static var country: String { (Locale.current.region?.identifier ?? "FR").lowercased() }
 
     /// Les apps les plus téléchargées d'une catégorie, dans le pays de l'iPhone.
+    ///
+    /// Dans sa propre tâche : SwiftUI peut annuler celle de l'écran pendant qu'il s'affiche, et le
+    /// catalogue restait alors sur « Chargement… » (3.5.0).
     func loadChart(_ genre: StoreGenre, force: Bool = false) async {
         guard force || charts[genre] == nil else { return }
+        if let running = chartTasks[genre] { return await running.value }
+        let task = Task { await readChart(genre) }
+        chartTasks[genre] = task
+        await task.value
+        chartTasks[genre] = nil
+    }
+
+    private func readChart(_ genre: StoreGenre) async {
         chartProblem = nil
+        let start = Date()
         do {
             guard let url = genre.chart(country: Self.country) else { return }
             let list = ChartApp.parse(try await SourceClient.json(url)).map {
@@ -146,9 +159,10 @@ final class RestoreModel: ObservableObject {
             }
             guard !list.isEmpty else { throw EngineError(message: String(localized: "Le classement est vide pour cette catégorie.")) }
             charts[genre] = list
+            AppModel.shared.append("Classement App Store (\(genre)) : \(list.count) apps en \(String(format: "%.1f", Date().timeIntervalSince(start))) s.")
         } catch {
-            // Une catégorie quittée avant la fin n'est pas une erreur.
-            if !Task.isCancelled { chartProblem = error.localizedDescription }
+            chartProblem = error.localizedDescription
+            AppModel.shared.append("Classement App Store (\(genre)), erreur : \(error.localizedDescription)")
         }
     }
 
