@@ -24,6 +24,8 @@ actor RemoteIPA {
 
     /// Nil si le serveur ne sait pas envoyer un morceau de fichier, ou si ce n'est pas une IPA.
     func details(_ url: URL) async -> RemoteDetails? {
+        // Un fichier Telegram n'a pas d'adresse directe.
+        if TelegramLink.isTelegram(url) { return nil }
         if let known = done[url] { return known }
         if let task = running[url] { return await task.value }
         let task = Task { () -> RemoteDetails? in
@@ -142,9 +144,11 @@ final class LinkScanner {
     /// Apps qui ne viennent d'aucune source : fichiers .ipa et dépôts GitHub.
     private(set) var apps: [StoreApp] = []
     private(set) var tweaks: [URL] = []
-    private(set) var problem: String?
+    var problem: String?
+    /// Nom du canal ou de la page, s'il est connu.
+    var title: String?
     private let link: String
-    private let step: (LocalizedStringKey) -> Void
+    let step: (LocalizedStringKey) -> Void
     private var known = Set<URL>()
 
     init(link: String, step: @escaping (LocalizedStringKey) -> Void) {
@@ -155,6 +159,7 @@ final class LinkScanner {
     var isEmpty: Bool { apps.isEmpty && sources.isEmpty && tweaks.isEmpty }
 
     func scan(_ url: URL) async {
+        if TelegramLink.isTelegram(url) { return await scanTelegram(url) }
         step("Lecture de la page…")
         var pages: [URL] = []
         do {
@@ -182,6 +187,24 @@ final class LinkScanner {
             step("Recherche dans les autres pages du site…")
             await resolve(await Self.follow(pages))
         }
+    }
+
+    private func scanTelegram(_ url: URL) async {
+        guard let channel = TelegramLink(url) else {
+            problem = String(localized: "Ce lien ne donne pas le nom du canal. Si c'est une invitation, rejoins-le dans Telegram, puis connecte-toi avec Telegram dans Sources.")
+            return
+        }
+        let posts = await readTelegram(channel)
+        guard !posts.isEmpty else { return }
+        let name = title ?? (channel.isPrivate ? "Telegram" : "@" + channel.channel)
+        add(Self.apps(posts, channel: channel, link: link, name: name))
+        // Liens vers des sites, des sources ou des dépôts, écrits dans les messages.
+        var found = LinkGrabber.Found()
+        for post in posts { found.merge(LinkGrabber.read(([post.text] + post.links.map { "\"\($0)\"" }).joined(separator: "\n"), base: url)) }
+        found.pages = []
+        step("Vérification des liens…")
+        await resolve(found)
+        if isEmpty { problem = String(localized: "Aucune app trouvée dans les derniers messages de ce canal.") }
     }
 
     /// Vérifie chaque lien trouvé.
@@ -239,7 +262,7 @@ final class LinkScanner {
     }
 
     /// Lit une page (5 Mo au plus) ; rend aussi son adresse après les redirections.
-    private nonisolated static func fetch(_ url: URL) async throws -> (data: Data, url: URL) {
+    nonisolated static func fetch(_ url: URL) async throws -> (data: Data, url: URL) {
         let (bytes, response) = try await SourceClient.session.bytes(from: url)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 200
         let host = url.host ?? "?"
@@ -323,6 +346,14 @@ extension StoreApp {
         with(SourceClient.CatalogApp(bundleID: app.bundleID, name: app.name, developer: app.developer, subtitle: app.subtitle, iconURL: icon,
                                      versions: app.versions, about: app.about, category: app.category, screenshots: app.screenshots,
                                      minimumOS: app.minimumOS, tint: app.tint), files: files)
+    }
+
+    /// Fichier Telegram une fois téléchargé : on connaît enfin sa vraie app. Le nom garde celui du tweak.
+    func identified(bundleID: String, version number: String, files: [String]) -> StoreApp {
+        var versions = app.versions
+        if versions.first?.version.isEmpty == true { versions[0].version = number }
+        return with(SourceClient.CatalogApp(bundleID: bundleID, name: app.name, developer: app.developer, subtitle: app.subtitle, iconURL: app.iconURL,
+                                            versions: versions, about: app.about), files: files)
     }
 
     /// Un lien direct ou un dépôt n'annonce presque rien : on prend le contenu de l'IPA.

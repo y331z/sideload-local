@@ -837,3 +837,34 @@ pub unsafe extern "C" fn sl_web_free(web: *mut SlWeb) {
     web.server = None;
     web.runtime.shutdown_background();
 }
+
+/// Avancée d'un téléchargement Telegram : octets reçus, total. Retourner 0 pour l'arrêter.
+pub type TelegramProgressFn = extern "C" fn(ctx: *mut c_void, received: u64, total: u64) -> i32;
+
+/// Demande à Telegram (voir telegram.rs) : JSON à l'aller, JSON dans `out` au retour. NULL si c'est bon.
+/// Bloque le fil jusqu'à la réponse.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sl_telegram(request: *const c_char, progress: Option<TelegramProgressFn>, ctx: *mut c_void, out: *mut *mut c_char) -> *mut c_char {
+    let Some(request) = (unsafe { from_c(request) }).and_then(|r| serde_json::from_str(&r).ok()) else { return to_c("demande invalide") };
+    let runtime = match crate::telegram::runtime() {
+        Ok(runtime) => runtime,
+        Err(e) => return to_c(e),
+    };
+    let ctx = Ctx(ctx as usize);
+    let report: crate::telegram::Progress = std::sync::Arc::new(move |received, total| progress.is_none_or(|f| f(ctx.ptr(), received, total) != 0));
+    // Tâche à part : une panique de la bibliothèque devient une erreur, pas un plantage de l'app.
+    match runtime.block_on(async { runtime.spawn(crate::telegram::call(request, report)).await }) {
+        Ok(Ok(answer)) => {
+            lines_out(answer.to_string(), out);
+            std::ptr::null_mut()
+        }
+        Ok(Err(e)) => to_c(e),
+        Err(_) => to_c("Telegram a donné une réponse inattendue."),
+    }
+}
+
+/// Vrai si cette version de Solo a ses propres identifiants d'application Telegram.
+#[unsafe(no_mangle)]
+pub extern "C" fn sl_telegram_ready() -> bool {
+    crate::telegram::builtin().is_some()
+}

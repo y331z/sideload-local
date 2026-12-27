@@ -11,6 +11,10 @@ struct ReleaseNote: Identifiable {
 
 enum ReleaseNotes {
     static let all: [ReleaseNote] = [
+        ReleaseNote(version: "3.8.0",
+                    new: ["Canaux Telegram : colle t.me/nomducanal dans Sources, ses apps arrivent dans le Store.",
+                          "Connexion à Telegram, facultative : canaux privés et téléchargement direct des fichiers."],
+                    fixes: []),
         ReleaseNote(version: "3.7.0",
                     new: ["Une seule ligne par app, toutes sources confondues. Dans sa fiche, choisis le tweak, la source et la version.",
                           "La bibliothèque indique le tweak de chaque app."],

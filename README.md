@@ -153,9 +153,16 @@ Structure :
 - `core/` : le cœur en Rust (connexion Apple, signature, tunnel Remote Pairing, installation), exposé à l'app par une interface C (`core/include/sideload_core.h`). `sl-test` est une version en ligne de commande pour Mac (`cargo run --release --features cli --bin sl-test -- account|revoke|apps|install …`).
 - `SideloadLocal/` : l'app SwiftUI. `Solo/` (écran principal), `GPS/`, `Tools/` (les outils), `Logic/` (logique sans interface, testée dans `Tests/`) ; le reste est le module Sideload et les réglages.
 - `Vendor/pancakerestore/` : moteur App Store de [PancakeRestore](https://github.com/alishat0/PancakeRestore) (MIT), construit avec [ipatool](https://github.com/majd/ipatool) (MIT) et l'émulateur [Unicorn](https://github.com/unicorn-engine/unicorn) (**GPL-2.0**). Le code de Solo reste sous licence MIT, mais l'IPA complète, qui contient Unicorn, se distribue selon la GPL-2.0. Textes dans `Vendor/pancakerestore/Licenses/`.
+- Telegram : [grammers](https://codeberg.org/Lonami/grammers) (MIT ou Apache-2.0).
 - `Vendor/isideload/` : [isideload](https://github.com/nab138/isideload) (MIT), avec une connexion anisette plus robuste.
 
 ## Nouveautés
+
+### 3.8.0
+
+- **Canaux Telegram** : colle `t.me/nomducanal` (ou `@nomducanal`) dans Sources, et ses apps arrivent dans le Store.
+  - **Sans connexion** : canaux publics avec un aperçu web. Les liens se téléchargent directement ; un fichier posté dans le canal s'ouvre dans Telegram, d'où on le partage vers Solo.
+  - **Avec ton compte** (facultatif) : canaux privés compris, et téléchargement direct des fichiers. Il faut une clé gratuite de [my.telegram.org](https://my.telegram.org/apps). Solo ne fait que lire ; la session reste dans le trousseau de l'iPhone.
 
 ### 3.7.0
 

@@ -48,6 +48,8 @@ pub fn init(path: &Path) {
         .with_target("isideload::anisette::remote_v3::websocket", tracing::Level::DEBUG)
         .with_target("isideload::auth::two_factor", tracing::Level::INFO)
         .with_target("idevice", tracing::Level::INFO)
+        // Telegram : rien du compte ni des messages dans le journal.
+        .with_target("grammers", tracing::Level::ERROR)
         .with_default(tracing::Level::WARN);
     let layer = fmt::layer()
         .with_ansi(false)

@@ -71,6 +71,11 @@ void lp_host_cancel(const LpHost *host);
 void lp_host_free(LpHost *host);
 void lp_string_free(char *text);
 
+// MARK: Telegram. Une demande JSON, une réponse JSON dans `out`. NULL si c'est bon. Bloque le fil.
+typedef int32_t (*SlTelegramProgressFn)(void *ctx, uint64_t received, uint64_t total);
+char *sl_telegram(const char *request, SlTelegramProgressFn progress, void *ctx, char **out);
+bool sl_telegram_ready(void);
+
 // MARK: Installation sans VPN : serveur local (127.0.0.1) où iOS vient chercher l'app.
 typedef struct SlWeb SlWeb;
 /// Autorité https de cet iPhone (certificat puis clé, en PEM) dans `out`. NULL si c'est bon.

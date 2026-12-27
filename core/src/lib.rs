@@ -13,6 +13,7 @@ pub mod jit;
 pub mod journal;
 pub mod local_pairing;
 pub mod location;
+pub mod telegram;
 pub mod web;
 pub mod tweaks;
 

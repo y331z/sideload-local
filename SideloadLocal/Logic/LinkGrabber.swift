@@ -140,6 +140,8 @@ enum LinkGrabber {
     /// (« moi/depot » reste un dépôt GitHub : un compte GitHub n'a jamais de point.)
     static func completed(_ text: String) -> String {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        // « @nomducanal » : un canal Telegram.
+        if t.hasPrefix("@"), TelegramLink.isName(String(t.dropFirst())) { return "https://t.me/" + t.dropFirst() }
         guard !t.contains("://"), !t.contains(" "), let first = t.split(separator: "/").first, first.contains("."), !first.hasPrefix(".") else { return t }
         return "https://" + t
     }

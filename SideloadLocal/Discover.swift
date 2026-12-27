@@ -313,6 +313,9 @@ struct HomeView: View {
         case "bibliotheque": model.tab = 0
         case "reglages": model.tab = 5
         case "favoris": path = [.favorites]
+        case "telegram":
+            path = [.telegram]
+            Task { await TelegramModel.shared.probe() }
         case "fiche":
             // Une app avec plusieurs versions, mise en favori pour l'essai suivant.
             Task {
@@ -498,6 +501,7 @@ struct StorePage: View {
 struct SourcesPage: View {
     @EnvironmentObject private var model: AppModel
     @ObservedObject private var store = StoreModel.shared
+    @ObservedObject private var telegram = TelegramModel.shared
     @State private var link = ""
 
     var body: some View {
@@ -514,7 +518,16 @@ struct SourcesPage: View {
                         .buttonStyle(.accent).buttonBorderShape(.capsule)
                         .disabled(link.trimmingCharacters(in: .whitespaces).isEmpty || store.adding != nil)
                 }
-            } footer: { Text("Un site, une source ou un dépôt GitHub : ses apps arrivent dans le Store.") }
+            } footer: { Text("Un site, une source, un dépôt GitHub ou un canal Telegram (t.me/nom) : ses apps arrivent dans le Store.") }
+            Section {
+                NavigationLink(value: StoreRoute.telegram) {
+                    HStack {
+                        Label("Telegram", systemImage: "paperplane.fill")
+                        Spacer()
+                        Text(telegram.connected ? "Connecté" : "Se connecter").font(.subheadline).foregroundStyle(.secondary)
+                    }
+                }
+            } footer: { Text(telegram.connected ? "Choisis tes canaux, même privés." : "Facultatif : sans connexion, colle l'adresse d'un canal public plus haut.") }
             Section {
                 ForEach(links, id: \.self) { link in
                     let apps = store.apps.filter { $0.link == link }

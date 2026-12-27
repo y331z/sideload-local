@@ -40,6 +40,8 @@ final class DownloadManager: NSObject, ObservableObject {
         return URLSession(configuration: config, delegate: self, delegateQueue: .main)
     }()
     private var tasks: [UUID: URLSessionDownloadTask] = [:]
+    /// Fichiers Telegram : lus par Solo elle-même, donc seulement quand l'app est ouverte.
+    private var telegram: [UUID: (attempt: UUID, task: Task<Void, Never>)] = [:]
 
     private static var directory: URL {
         let url = appSupport.appendingPathComponent("Telechargements", isDirectory: true)
@@ -47,6 +49,7 @@ final class DownloadManager: NSObject, ObservableObject {
         return url
     }
     private static var index: URL { directory.appendingPathComponent("liste.json") }
+    private static func partURL(_ id: UUID) -> URL { directory.appendingPathComponent("\(id.uuidString).telegram") }
     private static func resumeURL(_ id: UUID) -> URL { directory.appendingPathComponent("\(id.uuidString).reprise") }
     private nonisolated static func fileURL(_ id: UUID) -> URL {
         appSupport.appendingPathComponent("Telechargements", isDirectory: true).appendingPathComponent("\(id.uuidString).ipa")
@@ -67,7 +70,7 @@ final class DownloadManager: NSObject, ObservableObject {
                     guard let id = task.taskDescription.flatMap(UUID.init(uuidString:)), self.items.contains(where: { $0.id == id }) else { task.cancel(); continue }
                     if self.tasks[id] == nil { self.tasks[id] = task }
                 }
-                for item in self.items where item.state == .running && self.tasks[item.id] == nil {
+                for item in self.items where item.state == .running && self.tasks[item.id] == nil && self.telegram[item.id] == nil {
                     // Fini pendant que l'app était fermée, ou perdu : on repart du bon endroit.
                     if FileManager.default.fileExists(atPath: Self.fileURL(item.id).path) { self.finish(item.id) } else { self.set(item.id) { $0.state = .waiting } }
                 }
@@ -94,6 +97,7 @@ final class DownloadManager: NSObject, ObservableObject {
 
     func pause(_ id: UUID) {
         set(id) { $0.state = .paused }
+        telegram[id]?.task.cancel()
         if let task = tasks.removeValue(forKey: id) {
             task.cancel { data in
                 Task { @MainActor in
@@ -112,6 +116,11 @@ final class DownloadManager: NSObject, ObservableObject {
 
     func cancel(_ id: UUID) {
         tasks.removeValue(forKey: id)?.cancel()
+        if let running = telegram.removeValue(forKey: id) {
+            running.task.cancel()
+            Task { await running.task.value; try? FileManager.default.removeItem(at: Self.partURL(id)) }
+        }
+        try? FileManager.default.removeItem(at: Self.partURL(id))
         try? FileManager.default.removeItem(at: Self.resumeURL(id))
         try? FileManager.default.removeItem(at: Self.fileURL(id))
         items.removeAll { $0.id == id }
@@ -138,6 +147,7 @@ final class DownloadManager: NSObject, ObservableObject {
 
     private func startNext() {
         while items.filter({ $0.state == .running }).count < Self.limit, let next = items.first(where: { $0.state == .waiting }) {
+            if next.version.telegram != nil { startTelegram(next); continue }
             let resume = Self.resumeURL(next.id)
             let task: URLSessionDownloadTask
             if let data = try? Data(contentsOf: resume) {
@@ -151,6 +161,43 @@ final class DownloadManager: NSObject, ObservableObject {
             set(next.id) { $0.state = .running }
             task.resume()
         }
+    }
+
+    /// Reprend là où le fichier s'est arrêté.
+    private func startTelegram(_ item: DownloadItem) {
+        let id = item.id, attempt = UUID(), previous = telegram[id]?.task, part = Self.partURL(item.id)
+        set(id) { $0.state = .running }
+        // iOS laisse quelques secondes de plus si on quitte l'app pendant le téléchargement.
+        let extra = ExtraTime()
+        let task = Task {
+            // Un essai mis en pause peut encore écrire dans le même fichier.
+            await previous?.value
+            defer { extra.end() }
+            do {
+                try Task.checkCancellation()
+                try await TelegramModel.shared.download(item.version.url, to: part) { received, total in
+                    Task { @MainActor in DownloadManager.shared.advance(id, attempt, received, total) }
+                }
+                guard telegram[id]?.attempt == attempt, !Task.isCancelled else { return }
+                telegram[id] = nil
+                try? FileManager.default.removeItem(at: Self.fileURL(id))
+                try FileManager.default.moveItem(at: part, to: Self.fileURL(id))
+                finish(id)
+            } catch {
+                guard telegram[id]?.attempt == attempt, items.first(where: { $0.id == id })?.state == .running else { return }
+                telegram[id] = nil
+                fail(id, error.localizedDescription)
+            }
+        }
+        telegram[id] = (attempt, task)
+    }
+
+    private func advance(_ id: UUID, _ attempt: UUID, _ received: Int64, _ total: Int64) {
+        guard telegram[id]?.attempt == attempt, let i = items.firstIndex(where: { $0.id == id }), items[i].state == .running else { return }
+        // Une centaine de mises à jour de l'écran par fichier, au plus.
+        guard received >= items[i].received + total / 100 || received < items[i].received || received == total else { return }
+        items[i].received = received
+        if total > 0 { items[i].total = total }
     }
 
     /// Vérifie l'IPA puis l'ajoute à « Mes apps », sans l'installer.
@@ -176,6 +223,20 @@ final class DownloadManager: NSObject, ObservableObject {
         set(id) { $0.state = .failed; $0.error = text }
         if let item = items.first(where: { $0.id == id }) { AppModel.shared.append("Téléchargement de « \(item.name) » : \(text)") }
         startNext()
+    }
+}
+
+/// Quelques secondes d'activité en plus après avoir quitté l'app. Il faut les rendre à temps, sinon iOS ferme l'app.
+@MainActor
+private final class ExtraTime {
+    private var id = UIBackgroundTaskIdentifier.invalid
+
+    init() { id = UIApplication.shared.beginBackgroundTask(withName: "Telegram") { [weak self] in MainActor.assumeIsolated { self?.end() } } }
+
+    func end() {
+        guard id != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(id)
+        id = .invalid
     }
 }
 
@@ -248,6 +309,9 @@ extension AppModel {
         // Une source annonce l'identifiant de ses apps ; un lien direct ou GitHub, non.
         guard item.source?.kind != .altstore || details.bundleID == item.bundleID else {
             throw EngineError(message: String(localized: "Ce n'est pas l'app annoncée par la source (\(details.bundleID)) : rien n'est ajouté."))
+        }
+        if item.version.telegram != nil {
+            StoreModel.shared.identify(item.version.url, bundleID: details.bundleID, version: details.version, files: details.fingerprint)
         }
         var app = try LibraryStore.adopt(file, name: item.name)
         app.source = item.source

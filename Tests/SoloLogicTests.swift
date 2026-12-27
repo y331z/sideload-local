@@ -379,3 +379,66 @@ final class VariantNameTests: XCTestCase {
         }
     }
 }
+
+final class TelegramTests: XCTestCase {
+    func testLinks() {
+        func read(_ text: String) -> TelegramLink? { URL(string: text).flatMap { TelegramLink($0) } }
+        XCTAssertEqual(read("https://t.me/moncanal"), TelegramLink(channel: "moncanal"))
+        XCTAssertEqual(read("https://t.me/s/moncanal?before=12"), TelegramLink(channel: "moncanal"))
+        XCTAssertEqual(read("https://telegram.me/moncanal/515"), TelegramLink(channel: "moncanal", message: 515))
+        XCTAssertEqual(read("https://t.me/c/123456/7"), TelegramLink(channel: "c/123456", message: 7))
+        XCTAssertEqual(read("https://t.me/c/123456/7").map { $0.post(8).absoluteString }, "https://t.me/c/123456/8")
+        for bad in ["https://t.me/+AbCdEf", "https://t.me/joinchat/AbC", "https://t.me/", "https://exemple.com/moncanal", "https://t.me/addstickers/x"] {
+            XCTAssertNil(read(bad), bad)
+        }
+        XCTAssertEqual(LinkGrabber.completed("@moncanal"), "https://t.me/moncanal")
+        XCTAssertEqual(LinkGrabber.completed("t.me/moncanal"), "https://t.me/moncanal")
+    }
+
+    func testPage() {
+        let html = """
+        <meta property="og:title" content="Mes apps &amp; jeux">
+        <div class="tgme_widget_message" data-post="moncanal/515"><a href="https://t.me/moncanal">x</a>
+        <a class="tgme_widget_message_document_wrap" href="https://t.me/moncanal/515">
+          <div class="tgme_widget_message_document_title accent_color" dir="auto">Halide_3.5.2_Ombre.ipa</div>
+          <div class="tgme_widget_message_document_extra" dir="auto">61.8 MB</div></a>
+        <div class="tgme_widget_message_text js-message_text" dir="auto">Nouvelle version<br/>Ici : <a href="https://exemple.com/a.ipa?x=1&amp;y=2">lien</a></div>
+        <time datetime="2026-12-26T10:00:00+00:00" class="time">10:00</time></div>
+        <div data-post="moncanal/516"><div class="tgme_widget_message_text js-message_text" dir="auto">Bonjour</div></div>
+        """
+        XCTAssertEqual(TelegramPage.title(html), "Mes apps & jeux")
+        let posts = TelegramPage.posts(html)
+        XCTAssertEqual(posts.map(\.id), [515, 516])
+        guard posts.count == 2 else { return }
+        XCTAssertEqual(posts[0].file, "Halide_3.5.2_Ombre.ipa")
+        XCTAssertTrue(posts[0].isApp)
+        XCTAssertEqual(posts[0].size, Int64(61.8 * 1_048_576))
+        XCTAssertEqual(posts[0].links, ["https://exemple.com/a.ipa?x=1&y=2"])
+        XCTAssertEqual(posts[0].text, "Nouvelle version\nIci : lien")
+        XCTAssertGreaterThan(posts[0].date, 0)
+        XCTAssertFalse(posts[1].isApp)
+    }
+
+    /// Vraies pages de t.me, si elles ont été enregistrées (variable TG_PAGES).
+    func testRealPages() throws {
+        guard let folder = ProcessInfo.processInfo.environment["TG_PAGES"] else { throw XCTSkip("pas de pages") }
+        for file in try FileManager.default.contentsOfDirectory(atPath: folder) where file.hasSuffix(".html") {
+            let html = try String(contentsOfFile: folder + "/" + file, encoding: .utf8)
+            let start = Date(), posts = TelegramPage.posts(html)
+            print("PAGE", file, TelegramPage.title(html) ?? "-", posts.count, posts.filter { !$0.file.isEmpty }.count,
+                  posts.last.map { "\($0.id) \($0.date) \($0.file) \($0.size) \($0.links.prefix(1)) \($0.text.prefix(40))" } ?? "-", Date().timeIntervalSince(start))
+        }
+    }
+
+    func testFileTitle() {
+        let cases = [("Halide_3.5.2_Ombre_1.0.ipa", "Halide (Ombre 1.0)", "3.5.2"), ("Halide-v3.5.2.ipa", "Halide", "3.5.2"),
+                     ("Halide (Ombre 1.0) 3.5.2.ipa", "Halide (Ombre 1.0)", "3.5.2"), ("Fruit Ninja 2.ipa", "Fruit Ninja 2", ""),
+                     ("@moncanal_Halide_3.5.ipa", "Halide", "3.5"), ("3.5.ipa", "3.5", "3.5")]
+        for (file, name, version) in cases {
+            let result = FileTitle.read(file)
+            XCTAssertEqual(result.name, name, file)
+            XCTAssertEqual(result.version, version, file)
+        }
+        XCTAssertEqual(FileTitle.read("Halide.ipa", text: "Halide\nVersion : 4.1.2 stable").version, "4.1.2")
+    }
+}

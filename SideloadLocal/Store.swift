@@ -104,6 +104,7 @@ final class StoreModel: ObservableObject {
     @Published private(set) var names: [String: String] = [:]
     /// Lien en cours d'ajout : son site, et ce que Solo est en train d'y faire.
     @Published private(set) var adding: String?
+    @Published private(set) var addingLink: String?
     @Published private(set) var addingStep: LocalizedStringKey = "Lecture de la page…"
     /// Résultat du dernier ajout, affiché quelques secondes.
     @Published private(set) var notice: String?
@@ -194,11 +195,14 @@ final class StoreModel: ObservableObject {
     /// Site ou source : tout ce qu'on y trouve va directement dans le Store. Rend l'erreur s'il n'y a rien.
     func add(_ url: URL) async -> String? {
         guard adding == nil else { return String(localized: "Une autre opération est en cours.") }
+        // « t.me/s/nom/123 » et « t.me/nom » : le même canal.
+        let url = TelegramLink(url)?.url ?? url
         let link = url.absoluteString
         adding = url.host ?? link
+        addingLink = link
         addingStep = "Lecture de la page…"
         notice = nil
-        defer { adding = nil }
+        defer { adding = nil; addingLink = nil }
         let scanner = LinkScanner(link: link) { [weak self] in self?.addingStep = $0 }
         await scanner.scan(url)
         guard !scanner.isEmpty else {
@@ -232,7 +236,7 @@ final class StoreModel: ObservableObject {
 
     /// Garde les apps d'une page : visibles tout de suite, puis complétées une à une (nom, icône, tweaks).
     private func keep(_ scanner: LinkScanner, link: String, url: URL) async {
-        let name = url.host ?? link
+        let name = scanner.title ?? url.host ?? link
         // Déjà lues la dernière fois : pas besoin de relire leur IPA.
         let before = Dictionary((pages[link]?.apps ?? []).compactMap { item in item.app.versions.first.map { ($0.url, item) } }, uniquingKeysWith: { a, _ in a })
         let list = scanner.apps.map { item in item.app.versions.first.flatMap { before[$0.url] } ?? item }
@@ -243,8 +247,20 @@ final class StoreModel: ObservableObject {
         Task { await complete(link) }
     }
 
+    /// Fichier Telegram téléchargé : son app est maintenant connue.
+    func identify(_ file: URL, bundleID: String, version: String, files: [String]) {
+        for (link, page) in pages {
+            guard let i = page.apps.firstIndex(where: { $0.app.versions.first?.url == file }) else { continue }
+            let item = page.apps[i].identified(bundleID: bundleID, version: version, files: files)
+            pages[link]?.apps[i] = item
+            if let j = contents[link]?.apps.firstIndex(where: { $0.app.versions.first?.url == file }) { contents[link]?.apps[j] = item }
+            rebuild()
+            PageStore.save(pages)
+        }
+    }
+
     private func complete(_ link: String) async {
-        let missing = (contents[link]?.apps ?? []).filter { $0.files == nil }.compactMap { $0.app.versions.first?.url }
+        let missing = (contents[link]?.apps ?? []).filter { $0.files == nil }.compactMap { $0.app.versions.first?.url }.filter { !TelegramLink.isTelegram($0) }
         guard !missing.isEmpty else { return }
         // Trois IPA à la fois (limite de RemoteIPA) ; chaque ligne se complète dès que la sienne est lue.
         let reading = missing.map { file in (file, Task { await RemoteIPA.shared.details(file) }) }
@@ -313,7 +329,7 @@ enum StoreCategory {
 /// Toutes les pages du Store. Une seule façon de les ouvrir : mélanger des liens directs et
 /// des liens par valeur renvoyait au début dès qu'on touchait une app.
 enum StoreRoute: Hashable {
-    case store(searching: Bool), sources, restore, restoreApp(RestoreApp)
+    case store(searching: Bool), sources, telegram, restore, restoreApp(RestoreApp)
     case downloads, updates, all, favorites
     case category(String)
     case catalog(String)
@@ -328,6 +344,7 @@ struct StoreRouteView: View {
         case .downloads: DownloadsView()
         case .store(let searching): StorePage(searching: searching)
         case .sources: SourcesPage()
+        case .telegram: TelegramView()
         case .restore: RestoreView()
         case .restoreApp(let app): RestoreAppView(app: app)
         case .updates: AppUpdatesView()
@@ -391,6 +408,7 @@ struct GetButton: View {
     @EnvironmentObject private var model: AppModel
     @ObservedObject private var downloads = DownloadManager.shared
     @ObservedObject private var store = StoreModel.shared
+    @ObservedObject private var telegram = TelegramModel.shared
     let item: StoreApp
     /// IPA choisie dans la fiche ; nil : celle que propose la ligne.
     var choice: StoreChoice?
@@ -408,6 +426,8 @@ struct GetButton: View {
             default:
                 Button("Reprendre") { downloads.resume(download.id) }.buttonStyle(.bordered).controlSize(.small)
             }
+        } else if let target, target.version.telegram != nil, !telegram.connected, mine.map({ $0.displayVersion != target.version.version }) ?? true {
+            OpenInTelegramButton(url: target.version.url, full: choice != nil)
         } else if let mine {
             if let target {
                 let same = store.isSame(target, mine)
@@ -607,7 +627,7 @@ struct StoreAppView: View {
     /// « 9.2.10 (1.0.5 b5) · 24 déc. 2026 »
     private func label(_ choice: StoreChoice) -> String {
         [choice.version.version + (choice.build.isEmpty ? "" : " (\(choice.build))"), choice.version.date?.formatted(date: .abbreviated, time: .omitted)]
-            .compactMap { $0 }.joined(separator: " · ")
+            .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
     private func compatibility(_ minimum: String) -> String {

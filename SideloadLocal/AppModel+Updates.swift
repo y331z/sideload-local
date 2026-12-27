@@ -107,6 +107,16 @@ extension AppModel {
 
     /// Télécharge `url` dans un fichier temporaire, avec la barre d'avancée.
     func download(_ url: URL, for id: UUID) async throws -> URL {
+        if TelegramLink.isTelegram(url) {
+            let file = FileManager.default.temporaryDirectory.appendingPathComponent("telechargement-\(UUID().uuidString).ipa")
+            try await TelegramModel.shared.download(url, to: file) { received, total in
+                Task { @MainActor [weak self] in
+                    guard let self, self.busyApp == id, total > 0 else { return }
+                    self.progress = Double(received) / Double(total)
+                }
+            }
+            return file
+        }
         let delegate = DownloadProgress { [weak self] fraction in
             Task { @MainActor in
                 guard let self, self.busyApp == id else { return }

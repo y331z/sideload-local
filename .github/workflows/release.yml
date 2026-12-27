@@ -56,6 +56,10 @@ jobs:
           key: appstore-sim-${{ hashFiles('Vendor/pancakerestore/Core/**', 'Vendor/pancakerestore/Scripts/**') }}
 
       - name: Compilation (cœur Rust + app)
+        env:
+          # Facultatif : évite à chacun de créer sa clé sur my.telegram.org.
+          SOLO_TELEGRAM_API_ID: ${{ secrets.TELEGRAM_API_ID }}
+          SOLO_TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
         run: |
           set -o pipefail
           ./build.sh 2>&1 | tee build.log
