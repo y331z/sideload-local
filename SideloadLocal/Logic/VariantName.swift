@@ -56,6 +56,8 @@ enum VariantName {
         var rest = name
         if let range = rest.range(of: title, options: .caseInsensitive) { rest.removeSubrange(range) }
         rest = rest.trimmingCharacters(in: trimmed)
+        // « Ombre pour Halide ».
+        for word in [" for", " pour"] where rest.lowercased().hasSuffix(word) { rest = String(rest.dropLast(word.count)).trimmingCharacters(in: trimmed) }
         guard !rest.isEmpty else { return ("", "") }
         guard let digit = rest.firstIndex(where: \.isNumber) else { return (rest, "") }
         var tweak = String(rest[..<digit])

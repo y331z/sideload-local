@@ -90,7 +90,7 @@ final class DownloadManager: NSObject, ObservableObject {
         let app = item.app
         guard self.item(for: app.bundleID) == nil else { return }
         items.append(DownloadItem(name: title, bundleID: app.bundleID, iconURL: app.iconURL, version: version,
-                                  source: item.updateSource, total: version.size, variant: app.name))
+                                  source: item.updateSource, total: version.size, variant: StoreModel.shared.variantName(item)))
         AppModel.shared.append("Téléchargement ajouté : \(app.name) \(version.version) (\(item.sourceName))")
         startNext()
     }
@@ -311,7 +311,7 @@ extension AppModel {
             throw EngineError(message: String(localized: "Ce n'est pas l'app annoncée par la source (\(details.bundleID)) : rien n'est ajouté."))
         }
         if item.version.telegram != nil {
-            StoreModel.shared.identify(item.version.url, bundleID: details.bundleID, version: details.version, files: details.fingerprint)
+            StoreModel.shared.identify(item.version.url, bundleID: details.bundleID, name: details.name, version: details.version, files: details.fingerprint)
         }
         var app = try LibraryStore.adopt(file, name: item.name)
         app.source = item.source

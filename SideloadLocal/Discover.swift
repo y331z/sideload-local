@@ -423,7 +423,15 @@ struct StorePage: View {
     @ViewBuilder private func results(_ text: String) -> some View {
         // Les apps dont le nom correspond d'abord ; celles qui en parlent dans leur description ensuite.
         let found = Array(store.search(text).prefix(60))
-        if found.isEmpty { ContentUnavailableView.search(text: text) } else { DiscoverRows(items: found).modifier(StoreCard()) }
+        if found.isEmpty { ContentUnavailableView.search(text: text) } else { DiscoverRows(items: found).modifier(StoreCard())
+                // Fichiers Telegram de cette recherche : lus maintenant, ils rejoignent la ligne de leur app.
+                .task(id: text) {
+                    try? await Task.sleep(for: .seconds(0.7))
+                    guard !Task.isCancelled else { return }
+                    let unknown = store.unknownTelegram(text)
+                    Task { await store.inspectTelegram(unknown) }
+                }
+        }
     }
 
     @ViewBuilder private var discover: some View {

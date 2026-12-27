@@ -32,6 +32,7 @@ final class TelegramModel: ObservableObject {
         var session: String?
         var channels: [Channel]?
         var posts: [TelegramPost]?
+        var size: Int64?
     }
 
     @Published private(set) var step = Step.out
@@ -97,6 +98,15 @@ final class TelegramModel: ObservableObject {
         guard let link = TelegramLink(url), let message = link.message else { throw EngineError(message: String(localized: "Lien non reconnu.")) }
         guard connected else { throw EngineError(message: String(localized: "Connecte-toi avec Telegram pour télécharger ce fichier.")) }
         _ = try await ask(["do": "download", "channel": link.channel, "message": message, "path": file.path], progress: progress)
+    }
+
+    /// Un morceau du fichier d'un message, et sa taille totale.
+    func read(_ url: URL, _ range: Range<Int>) async throws -> (Data, Int) {
+        guard connected, let link = TelegramLink(url), let message = link.message else { throw EngineError(message: "Telegram") }
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("morceau-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: file) }
+        let reply = try await ask(["do": "read", "channel": link.channel, "message": message, "offset": range.lowerBound, "length": range.count, "path": file.path])
+        return (try Data(contentsOf: file), Int(reply.size ?? 0))
     }
 
     private func perform(_ work: @escaping () async throws -> Reply) async {
@@ -263,14 +273,24 @@ extension LinkScanner {
 
     /// Fichiers .ipa du canal, prêts pour le Store.
     static func apps(_ posts: [TelegramPost], channel: TelegramLink, link: String, name: String) -> [StoreApp] {
-        posts.filter(\.isApp).sorted { $0.id > $1.id }.map { post in
+        let byID = Dictionary(posts.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        return posts.filter(\.isApp).sorted { $0.id > $1.id }.map { post in
             let url = channel.post(post.id)
             let file = FileTitle.read(post.file, text: post.text)
-            let version = AvailableVersion(version: file.version, url: url, date: post.date > 0 ? Date(timeIntervalSince1970: post.date) : nil,
+            // La fiche est dans le message du fichier, ou dans un message voisin.
+            var info = PostInfo(post.text), about = post.text
+            if info.isEmpty {
+                for id in [post.id - 1, post.id + 1, post.id - 2, post.id + 2] {
+                    guard let near = byID[id], near.file.isEmpty, PostInfo.speaks(near.text, of: file.name) else { continue }
+                    let other = PostInfo(near.text)
+                    if !other.isEmpty { info = other; about = near.text; break }
+                }
+            }
+            let version = AvailableVersion(version: info.version.isEmpty ? file.version : info.version, url: url, date: post.date > 0 ? Date(timeIntervalSince1970: post.date) : nil,
                                            notes: "", size: post.size, sourceName: name)
-            let app = SourceClient.CatalogApp(bundleID: url.absoluteString, name: file.name, developer: name, subtitle: "", iconURL: nil,
-                                              versions: [version], about: post.text)
-            return StoreApp(app: app, link: link, sourceName: name, featured: false, isFile: true)
+            let app = SourceClient.CatalogApp(bundleID: info.bundleID ?? url.absoluteString, name: info.title ?? file.name, developer: name, subtitle: "",
+                                              iconURL: nil, versions: [version], about: about)
+            return StoreApp(app: app, link: link, sourceName: "Telegram · \(name)", featured: false, isFile: true, tweaks: info.tweaks.isEmpty ? nil : info.tweaks)
         }
     }
 }

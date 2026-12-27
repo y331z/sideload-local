@@ -66,7 +66,7 @@ struct TitleIndex {
             var tweaks = Set<String>()
             var latest = first
             for app in group {
-                tweaks.insert(VariantName.parse(app.app.name, title: title).tweak.lowercased())
+                tweaks.insert(app.variant(title).tweak.lowercased())
                 if let a = app.app.versions.first, let b = latest.app.versions.first, VersionSort.isNewer((a.version, a.date), than: (b.version, b.date)) { latest = app }
             }
             if tweaks.count > 1 { several.insert(id) }
@@ -80,7 +80,8 @@ struct TitleIndex {
     private static func line(_ item: StoreApp, id: String, name: String, group: [StoreApp], note: String?) -> StoreApp {
         let app = item.app
         let category = app.category.isEmpty ? group.first { !$0.app.category.isEmpty }?.app.category ?? "" : app.category
-        let lead = SourceClient.CatalogApp(bundleID: id, name: name, developer: app.developer, subtitle: app.subtitle, iconURL: app.iconURL,
+        let lead = SourceClient.CatalogApp(bundleID: id, name: name, developer: app.developer, subtitle: app.subtitle,
+                                           iconURL: app.iconURL ?? group.first { $0.app.iconURL != nil }?.app.iconURL,
                                            versions: app.versions, about: app.about, category: category, screenshots: app.screenshots,
                                            minimumOS: app.minimumOS, tint: app.tint)
         return StoreApp(app: lead, link: item.link, sourceName: item.sourceName, featured: group.contains(where: \.featured),
@@ -97,6 +98,15 @@ extension StoreModel {
 
     func needsChoice(_ item: StoreApp) -> Bool { item.group.map { index.several.contains($0) } ?? false }
 
+    /// Nom complet, avec le tweak, gardé dans la bibliothèque : « Halide (Ombre 1.0.5) ».
+    func variantName(_ item: StoreApp) -> String {
+        guard item.isTelegram else { return item.app.name }
+        let title = titleByID[groupID(item)]?.app.name ?? VariantName.title([item.app.name])
+        let name = item.variant(title)
+        let detail = [name.tweak, name.build].filter { !$0.isEmpty }.joined(separator: " ")
+        return detail.isEmpty ? title : "\(title) (\(detail))"
+    }
+
     /// Tous les identifiants d'app d'un titre ; un seul pour une app précise.
     func bundles(_ item: StoreApp) -> Set<String> { item.group == nil ? [item.app.bundleID] : Set((index.variants[groupID(item)] ?? [item]).map(\.app.bundleID)) }
 
@@ -107,7 +117,7 @@ extension StoreModel {
         let variants = index.variants[id] ?? [item]
         let title = VariantName.title(variants.map(\.app.name))
         let list = variants.flatMap { app -> [StoreChoice] in
-            let name = VariantName.parse(app.app.name, title: title)
+            let name = app.variant(title)
             return app.app.versions.map { StoreChoice(app: app, version: $0, tweak: name.tweak, build: name.build == $0.version ? "" : name.build) }
         }
         let sorted = list.sorted { a, b in

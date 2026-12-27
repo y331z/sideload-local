@@ -158,6 +158,11 @@ Structure :
 
 ## Nouveautés
 
+### 3.8.1
+
+- Les apps des **canaux Telegram** rejoignent la ligne de leur app, avec les autres sources : le canal se choisit dans le menu **Source** de sa fiche.
+- Solo reconnaît l'app grâce à la fiche écrite dans le message (identifiant, version, tweaks) ou, avec ton compte, en lisant l'intérieur de l'IPA sans la télécharger.
+
 ### 3.8.0
 
 - **Canaux Telegram** : colle `t.me/nomducanal` (ou `@nomducanal`) dans Sources, et ses apps arrivent dans le Store.

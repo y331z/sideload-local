@@ -181,7 +181,7 @@ extension AppModel {
             entry.available = nil
             // Tweak ou source choisis dans le Store : les prochaines mises à jour les suivent.
             if let variant {
-                entry.variant = variant.app.name
+                entry.variant = StoreModel.shared.variantName(variant)
                 entry.source = variant.updateSource
                 entry.suggestedSource = nil
             }

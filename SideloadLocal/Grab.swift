@@ -24,8 +24,8 @@ actor RemoteIPA {
 
     /// Nil si le serveur ne sait pas envoyer un morceau de fichier, ou si ce n'est pas une IPA.
     func details(_ url: URL) async -> RemoteDetails? {
-        // Un fichier Telegram n'a pas d'adresse directe.
-        if TelegramLink.isTelegram(url) { return nil }
+        // Un fichier Telegram se lit avec le compte, s'il y en a un.
+        if TelegramLink.isTelegram(url), await !TelegramModel.shared.connected { return nil }
         if let known = done[url] { return known }
         if let task = running[url] { return await task.value }
         let task = Task { () -> RemoteDetails? in
@@ -78,6 +78,11 @@ actor RemoteIPA {
 
     /// Un morceau du fichier et la taille totale. S'arrête si le serveur veut tout envoyer.
     private static func part(_ url: URL, range: String, limit: Int) async throws -> (Data, Int) {
+        if TelegramLink.isTelegram(url) {
+            let ends = range.dropFirst(6).split(separator: "-").compactMap { Int($0) }
+            guard ends.count == 2 else { throw RemoteZip.Problem.unreadable }
+            return try await TelegramModel.shared.read(url, ends[0]..<(ends[1] + 1))
+        }
         var request = URLRequest(url: url)
         request.setValue(range, forHTTPHeaderField: "Range")
         request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
@@ -197,6 +202,7 @@ final class LinkScanner {
         let posts = await readTelegram(channel)
         guard !posts.isEmpty else { return }
         let name = title ?? (channel.isPrivate ? "Telegram" : "@" + channel.channel)
+        title = name
         add(Self.apps(posts, channel: channel, link: link, name: name))
         // Liens vers des sites, des sources ou des dépôts, écrits dans les messages.
         var found = LinkGrabber.Found()
@@ -294,6 +300,11 @@ struct SavedPage: Codable {
     var apps: [StoreApp]
     var tweaks: [URL]
     var date: Date
+    /// Façon de lire la page : une ancienne est relue.
+    var format: Int? = SavedPage.current
+
+    static let current = 2
+    var isOld: Bool { format != Self.current && URL(string: link).map(TelegramLink.isTelegram) == true }
 }
 
 enum PageStore {
@@ -339,7 +350,7 @@ enum PageStore {
 
 extension StoreApp {
     private func with(_ app: SourceClient.CatalogApp, files: [String]?) -> StoreApp {
-        StoreApp(app: app, link: link, sourceName: sourceName, featured: featured, repository: repository, isFile: isFile, files: files)
+        StoreApp(app: app, link: link, sourceName: sourceName, featured: featured, repository: repository, isFile: isFile, files: files, tweaks: tweaks)
     }
 
     func replacing(icon: URL?) -> StoreApp {
@@ -348,12 +359,12 @@ extension StoreApp {
                                      minimumOS: app.minimumOS, tint: app.tint), files: files)
     }
 
-    /// Fichier Telegram une fois téléchargé : on connaît enfin sa vraie app. Le nom garde celui du tweak.
-    func identified(bundleID: String, version number: String, files: [String]) -> StoreApp {
+    /// Fichier Telegram dont l'IPA a été lue : on connaît enfin sa vraie app. Un nom qui dit le tweak est gardé.
+    func identified(bundleID: String, name: String, version number: String, files: [String], icon: URL?) -> StoreApp {
         var versions = app.versions
         if versions.first?.version.isEmpty == true { versions[0].version = number }
-        return with(SourceClient.CatalogApp(bundleID: bundleID, name: app.name, developer: app.developer, subtitle: app.subtitle, iconURL: app.iconURL,
-                                            versions: versions, about: app.about), files: files)
+        return with(SourceClient.CatalogApp(bundleID: bundleID, name: name.isEmpty || app.name.contains("(") ? app.name : name, developer: app.developer,
+                                            subtitle: app.subtitle, iconURL: icon ?? app.iconURL, versions: versions, about: app.about), files: files)
     }
 
     /// Un lien direct ou un dépôt n'annonce presque rien : on prend le contenu de l'IPA.

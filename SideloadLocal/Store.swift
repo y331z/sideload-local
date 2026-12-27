@@ -42,6 +42,18 @@ struct StoreApp: Identifiable, Hashable, Codable {
     var group: String?
     /// « 9.2.10 · 4 tweaks · 2 sources »
     var note: String?
+    /// Tweaks annoncés dans un message Telegram.
+    var tweaks: [String]?
+
+    var isTelegram: Bool { app.versions.first?.telegram != nil }
+
+    /// Tweak et numéro de tweak, par rapport au titre de l'app.
+    func variant(_ title: String) -> (tweak: String, build: String) {
+        // Telegram : « Halide Photos and Video » est le nom complet de l'app, pas un tweak. Seules les parenthèses comptent.
+        guard isTelegram, !app.name.contains("("), app.name.lowercased().hasPrefix(title.lowercased()) else { return VariantName.parse(app.name, title: title) }
+        let names = tweaks ?? InjectedTweaks(files: files ?? []).tweaks
+        return (names.prefix(3).joined(separator: ", ") + (names.count > 3 ? "…" : ""), "")
+    }
 
     /// Où chercher ses prochaines versions.
     var updateSource: UpdateSource? {
@@ -115,6 +127,7 @@ final class StoreModel: ObservableObject {
     private var loadedLinks: [String] = []
     private var loadedAt = Date.distantPast
     private var running: Task<Void, Never>?
+    private var inspecting = Set<URL>()
 
     private init() {
         pages = PageStore.load()
@@ -141,6 +154,7 @@ final class StoreModel: ObservableObject {
         defer { loading = false; running = nil }
         let stale = Date().addingTimeInterval(-24 * 3600)
         let websites = links.filter { pages[$0] != nil }
+        let old = Set(websites.filter { pages[$0]?.isOld == true })
         var unreachable: [String] = []
         var unknown: [String] = []
         let answers = await inParallel(links.filter { pages[$0] == nil }) { link -> Result<SourceClient.Catalog, Error> in
@@ -156,7 +170,7 @@ final class StoreModel: ObservableObject {
             }
         }
         rebuild()
-        for link in unknown + websites.filter({ force || (pages[$0]?.date ?? .distantPast) < stale }) {
+        for link in unknown + websites.filter({ force || old.contains($0) || (pages[$0]?.date ?? .distantPast) < stale }) {
             guard let url = URL(string: link) else { continue }
             let scanner = LinkScanner(link: link) { _ in }
             await scanner.scan(url)
@@ -239,7 +253,10 @@ final class StoreModel: ObservableObject {
         let name = scanner.title ?? url.host ?? link
         // Déjà lues la dernière fois : pas besoin de relire leur IPA.
         let before = Dictionary((pages[link]?.apps ?? []).compactMap { item in item.app.versions.first.map { ($0.url, item) } }, uniquingKeysWith: { a, _ in a })
-        let list = scanner.apps.map { item in item.app.versions.first.flatMap { before[$0.url] } ?? item }
+        let list = scanner.apps.map { item in
+            guard let known = item.app.versions.first.flatMap({ before[$0.url] }), !item.isTelegram || known.files != nil else { return item }
+            return known
+        }
         contents[link] = Content(name: name, apps: list)
         pages[link] = SavedPage(link: link, name: name, apps: list, tweaks: scanner.tweaks, date: Date())
         rebuild()
@@ -248,10 +265,10 @@ final class StoreModel: ObservableObject {
     }
 
     /// Fichier Telegram téléchargé : son app est maintenant connue.
-    func identify(_ file: URL, bundleID: String, version: String, files: [String]) {
+    func identify(_ file: URL, bundleID: String, name: String, version: String, files: [String]) {
         for (link, page) in pages {
             guard let i = page.apps.firstIndex(where: { $0.app.versions.first?.url == file }) else { continue }
-            let item = page.apps[i].identified(bundleID: bundleID, version: version, files: files)
+            let item = page.apps[i].identified(bundleID: bundleID, name: name, version: version, files: files, icon: nil)
             pages[link]?.apps[i] = item
             if let j = contents[link]?.apps.firstIndex(where: { $0.app.versions.first?.url == file }) { contents[link]?.apps[j] = item }
             rebuild()
@@ -259,7 +276,45 @@ final class StoreModel: ObservableObject {
         }
     }
 
+    /// Lit l'intérieur des IPA postées sur Telegram (quelques centaines de Ko chacune) : vraie app, icône, version et tweaks.
+    /// Elles rejoignent alors la ligne de leur app.
+    func inspectTelegram(_ items: [StoreApp]) async {
+        guard TelegramModel.shared.connected else { return }
+        let wanted = items.filter { $0.isTelegram && $0.files == nil }.compactMap { item in item.app.versions.first.map { (link: item.link, file: $0.url) } }
+            .filter { inspecting.insert($0.file).inserted }
+        guard !wanted.isEmpty else { return }
+        let reading = wanted.map { place in (place, Task { await RemoteIPA.shared.details(place.file) }) }
+        var shown = Date(), changed = Set<String>()
+        func show() {
+            for link in changed { if let list = contents[link]?.apps, pages[link] != nil { pages[link]?.apps = list } }
+            guard !changed.isEmpty else { return }
+            rebuild()
+            PageStore.save(pages)
+            changed = []
+            shown = Date()
+        }
+        for (place, task) in reading {
+            let details = await task.value
+            inspecting.remove(place.file)
+            guard let details, let i = contents[place.link]?.apps.firstIndex(where: { $0.app.versions.first?.url == place.file }),
+                  let item = contents[place.link]?.apps[i] else { continue }
+            contents[place.link]?.apps[i] = item.identified(bundleID: details.bundleID, name: details.name, version: details.version, files: details.files,
+                                                            icon: details.icon.flatMap(PageStore.keep))
+            changed.insert(place.link)
+            // Pas à chaque fichier : reclasser tout le Store prend du temps.
+            if Date().timeIntervalSince(shown) > 1.5 { show() }
+        }
+        show()
+    }
+
+    /// Fichiers Telegram d'un titre, ou trouvés par une recherche, dont on ne connaît pas encore la vraie app.
+    func unknownTelegram(_ text: String) -> [StoreApp] {
+        Array(apps.lazy.filter { $0.isTelegram && $0.files == nil && $0.rank(text) ?? 3 < 3 }.prefix(20))
+    }
+
     private func complete(_ link: String) async {
+        // En Wi-Fi, les fichiers les plus récents d'un canal sont lus d'avance ; les autres le sont en cherchant.
+        if NetworkMonitor.shared.wifi { await inspectTelegram(Array((contents[link]?.apps ?? []).filter { $0.isTelegram && $0.files == nil }.prefix(80))) }
         let missing = (contents[link]?.apps ?? []).filter { $0.files == nil }.compactMap { $0.app.versions.first?.url }.filter { !TelegramLink.isTelegram($0) }
         guard !missing.isEmpty else { return }
         // Trois IPA à la fois (limite de RemoteIPA) ; chaque ligne se complète dès que la sienne est lue.
@@ -431,7 +486,7 @@ struct GetButton: View {
         } else if let mine {
             if let target {
                 let same = store.isSame(target, mine)
-                let exact = same && mine.displayVersion == target.version.version && (mine.variant ?? target.app.app.name) == target.app.app.name
+                let exact = same && mine.displayVersion == target.version.version && (mine.variant ?? store.variantName(target.app)) == store.variantName(target.app)
                 if same, mine.displayVersion.map({ VersionCompare.compare(target.version.version, to: $0) == .newer }) ?? false {
                     install("Mettre à jour", target, mine, explicit: false).controlSize(.small)
                 } else if !exact, choice != nil || (item.group == nil && !same) {
@@ -586,7 +641,7 @@ struct StoreAppView: View {
 
     private var header: some View {
         VStack(spacing: 6) {
-            RemoteIcon(url: app.iconURL, size: 120).padding(.bottom, 8)
+            RemoteIcon(url: app.iconURL ?? item.app.iconURL, size: 120).padding(.bottom, 8)
             Text(item.group == nil ? app.name : item.app.name).font(.title.bold()).multilineTextAlignment(.center)
             if !app.developer.isEmpty { Text(app.developer).font(.subheadline).foregroundStyle(.secondary) }
             GetButton(item: item, choice: choice).controlSize(.large).padding(.top, 8)
@@ -626,7 +681,7 @@ struct StoreAppView: View {
 
     /// « 9.2.10 (1.0.5 b5) · 24 déc. 2026 »
     private func label(_ choice: StoreChoice) -> String {
-        [choice.version.version + (choice.build.isEmpty ? "" : " (\(choice.build))"), choice.version.date?.formatted(date: .abbreviated, time: .omitted)]
+        [(choice.version.version.isEmpty ? String(localized: "Version inconnue") : choice.version.version) + (choice.build.isEmpty ? "" : " (\(choice.build))"), choice.version.date?.formatted(date: .abbreviated, time: .omitted)]
             .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
     }
 

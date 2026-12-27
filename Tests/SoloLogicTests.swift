@@ -370,7 +370,8 @@ final class VariantNameTests: XCTestCase {
             ("Halide (Ombre 1.0.5 b5)", "Halide", "Ombre", "1.0.5 b5"), ("Halide (Ombre 1.5.1 · sans widget)", "Halide", "Ombre", "1.5.1 · sans widget"),
             ("Halide (Ombre+Lune+Pic)", "Halide", "Ombre+Lune+Pic", ""), ("NotesFaucon", "Notes", "Faucon", ""), ("Halide", "Halide", "", ""),
             ("Halide 3.5.2", "Halide", "", "3.5.2"), ("Halide - Ombre v2.0", "Halide", "Ombre", "2.0"), ("Halide v3.5", "Halide", "", "3.5"),
-            ("iota6.0-13.1.0", "Notes", "iota", "6.0-13.1.0")
+            ("iota6.0-13.1.0", "Notes", "iota", "6.0-13.1.0"), ("Ombre for Halide", "Halide", "Ombre", ""),
+            ("Ombre (v1.0.0 Beta 18)", "Halide", "Ombre", "1.0.0 Beta 18")
         ]
         for (name, title, tweak, build) in cases {
             let result = VariantName.parse(name, title: title)
@@ -440,5 +441,29 @@ final class TelegramTests: XCTestCase {
             XCTAssertEqual(result.version, version, file)
         }
         XCTAssertEqual(FileTitle.read("Halide.ipa", text: "Halide\nVersion : 4.1.2 stable").version, "4.1.2")
+    }
+}
+
+final class PostInfoTests: XCTestCase {
+    func testMessage() {
+        let info = PostInfo("🔥♻️Updated♻️🔥\n🔥✅Halide (Ombre 0.61.0)✅🔥\nVersion: 9.1.90\nPrice: Free\nDescription: Tweaks: Ombre, Lune\n\n🗂Size: 59.58 MB\n⚙️Bundle ID: com.exemple.halide\niOS Requirement: iOS 15.0")
+        XCTAssertEqual(info.title, "Halide (Ombre 0.61.0)")
+        XCTAssertEqual(info.version, "9.1.90")
+        XCTAssertEqual(info.bundleID, "com.exemple.halide")
+        XCTAssertEqual(info.tweaks, ["Ombre", "Lune"])
+        XCTAssertTrue(PostInfo("Bonjour à tous").isEmpty)
+        XCTAssertNil(PostInfo("Bundle ID: rien").bundleID)
+        XCTAssertTrue(PostInfo.speaks("🔥Halide: Photos and Video🔥", of: "Halide Photos and Video"))
+        XCTAssertFalse(PostInfo.speaks("Autre app", of: "Halide"))
+    }
+
+    /// Vrais messages, s'ils ont été enregistrés (variable TG_PAGES).
+    func testRealMessages() throws {
+        guard let folder = ProcessInfo.processInfo.environment["TG_PAGES"] else { throw XCTSkip("pas de pages") }
+        for file in try FileManager.default.contentsOfDirectory(atPath: folder).sorted() where file.hasSuffix(".html") {
+            let posts = TelegramPage.posts(try String(contentsOfFile: folder + "/" + file, encoding: .utf8)).map { PostInfo($0.text) }
+            print("FICHES", file, posts.count, "id", posts.filter { $0.bundleID != nil }.count, "version", posts.filter { !$0.version.isEmpty }.count,
+                  posts.suffix(3).map { "\($0.title ?? "-") | \($0.version) | \($0.bundleID ?? "-") | \($0.tweaks.prefix(3))" })
+        }
     }
 }

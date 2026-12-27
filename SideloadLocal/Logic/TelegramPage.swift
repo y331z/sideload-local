@@ -143,3 +143,52 @@ enum FileTitle {
         return String(text[digits..<range.upperBound])
     }
 }
+
+/// Fiche d'une app écrite dans un message : « Version: 3.5.2 », « Bundle ID: com.exemple.app », « Tweaks: Ombre, Lune ».
+struct PostInfo: Equatable {
+    var title: String?
+    var version = ""
+    var bundleID: String?
+    var tweaks: [String] = []
+
+    var isEmpty: Bool { version.isEmpty && bundleID == nil }
+
+    init(_ text: String) {
+        let lines = text.components(separatedBy: .newlines).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        for (i, line) in lines.enumerated() {
+            if version.isEmpty, let found = Self.capture(#"(?i)^\W*version\s*[:：]\s*v?(\d[0-9A-Za-z.\-]*)"#, line) {
+                version = found
+                // Le nom de l'app est juste au-dessus.
+                if i > 0, !lines[i - 1].contains(":") || lines[i - 1].count < 60 { title = Self.clean(lines[i - 1]) }
+            }
+            if bundleID == nil, let found = Self.capture(#"(?i)\bbundle\s*(?:id|identifier)?\s*[:：]\s*([0-9A-Za-z][0-9A-Za-z.\-_]+)"#, line), found.contains(".") {
+                bundleID = found.trimmingCharacters(in: CharacterSet(charactersIn: ".-_"))
+            }
+            if tweaks.isEmpty, let found = Self.capture(#"(?i)\btweaks?\s*[:：]\s*(.+)$"#, line) {
+                tweaks = found.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty && $0.count < 40 }
+            }
+        }
+    }
+
+    /// Le message parle-t-il de ce fichier ?
+    static func speaks(_ text: String, of name: String) -> Bool {
+        let wanted = letters(VariantName.withoutBrackets(name))
+        return wanted.count > 2 && letters(text).contains(wanted)
+    }
+
+    private static func letters(_ text: String) -> String { String(text.lowercased().filter { $0.isLetter || $0.isNumber }) }
+
+    /// Sans les émojis autour : « 🔥✅Halide (Ombre 1.0)✅🔥 » donne « Halide (Ombre 1.0) ».
+    private static func clean(_ line: String) -> String? {
+        let inside = line.drop { !($0.isLetter || $0.isNumber) }
+        guard let end = inside.lastIndex(where: { $0.isLetter || $0.isNumber || ")]+!".contains($0) }) else { return nil }
+        let text = String(inside[...end])
+        return text.count > 1 ? text : nil
+    }
+
+    private static func capture(_ pattern: String, _ text: String) -> String? {
+        guard let expression = try? NSRegularExpression(pattern: pattern),
+              let match = expression.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) else { return nil }
+        return Range(match.range(at: 1), in: text).map { String(text[$0]) }
+    }
+}

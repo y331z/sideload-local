@@ -57,6 +57,8 @@ struct Connection {
     runner: tokio::task::JoinHandle<()>,
     /// Canaux déjà trouvés : Telegram limite le nombre de recherches par nom.
     channels: StdMutex<HashMap<String, PeerRef>>,
+    /// Fichiers déjà trouvés, pour lire plusieurs morceaux de suite.
+    files: StdMutex<HashMap<(String, i32), Media>>,
     /// À garder avec la session : sans eux, un canal privé n'est plus joignable.
     peers: StdMutex<HashMap<String, PeerInfo>>,
 }
@@ -155,7 +157,7 @@ impl Connection {
         let runner = tokio::spawn(async move {
             runner.run().await;
         });
-        Ok(Self { api_id, api_hash: api_hash.into(), session, client, runner, channels: Default::default(), peers: StdMutex::new(peers) })
+        Ok(Self { api_id, api_hash: api_hash.into(), session, client, runner, channels: Default::default(), files: Default::default(), peers: StdMutex::new(peers) })
     }
 
     /// Ce que l'app doit garder pour ne pas redemander le code.
@@ -252,6 +254,62 @@ impl Connection {
                 }
             }
         }
+    }
+
+    /// Un morceau du fichier d'un message, et sa taille totale. Sert à lire la fiche d'une IPA sans la télécharger.
+    async fn read(&self, key: &str, message: i32, offset: u64, length: u64) -> Result<(Vec<u8>, u64)> {
+        const PART: u64 = 128 * 1024;
+        let place = (key.to_string(), message);
+        for last in [false, true] {
+            let known = self.files.lock().ok().and_then(|files| files.get(&place).cloned());
+            let media = match known {
+                Some(media) => media,
+                None => {
+                    let peer = self.channel(key).await?;
+                    let found = self.client.get_messages_by_id(peer, &[message]).await.map_err(|e| explain(&e))?.into_iter().flatten().next();
+                    let media = found.and_then(|m| m.media()).ok_or("Ce fichier n'est plus dans le canal.")?;
+                    if let Ok(mut files) = self.files.lock() {
+                        files.insert(place.clone(), media.clone());
+                    }
+                    media
+                }
+            };
+            let total = media.size().unwrap_or(0) as u64;
+            let end = (offset + length).min(total);
+            if offset >= end {
+                return Ok((Vec::new(), total));
+            }
+            let start = offset / PART * PART;
+            let mut data = Vec::new();
+            let mut parts = self.client.iter_download(&media).chunk_size(PART as i32).skip_chunks((start / PART) as i32);
+            let mut problem = None;
+            while start + (data.len() as u64) < end {
+                match tokio::time::timeout(Duration::from_secs(30), parts.next()).await {
+                    Ok(Ok(Some(part))) => data.extend(part),
+                    Ok(Ok(None)) => break,
+                    Ok(Err(e)) => {
+                        problem = Some(explain(&e));
+                        break;
+                    }
+                    Err(_) => return Err("Telegram ne répond pas".into()),
+                }
+            }
+            if let Some(problem) = problem {
+                // L'adresse du fichier a pu expirer : on la redemande une fois.
+                if let Ok(mut files) = self.files.lock() {
+                    files.remove(&place);
+                }
+                if last {
+                    return Err(problem);
+                }
+                continue;
+            }
+            if start + (data.len() as u64) < end {
+                return Err("Le fichier reçu est incomplet.".into());
+            }
+            return Ok((data[(offset - start) as usize..(end - start) as usize].to_vec(), total));
+        }
+        Err("Telegram ne répond pas".into())
     }
 
     async fn attempt(&self, key: &str, message: i32, path: &Path, progress: &Progress) -> std::result::Result<(), (String, bool)> {
@@ -403,6 +461,13 @@ pub async fn call(request: Value, progress: Progress) -> Result<Value> {
         "posts" => {
             let posts = connection.posts(text(&request, "channel")).await?;
             Ok(json!({ "posts": posts, "session": connection.saved()? }))
+        }
+        "read" => {
+            let id = request["message"].as_i64().and_then(|id| i32::try_from(id).ok()).ok_or("Message inconnu.")?;
+            let (offset, length) = (request["offset"].as_u64().unwrap_or(0), request["length"].as_u64().unwrap_or(0).min(32 << 20));
+            let (data, total) = connection.read(text(&request, "channel"), id, offset, length).await?;
+            tokio::fs::write(text(&request, "path"), data).await.map_err(|e| e.to_string())?;
+            Ok(json!({ "size": total }))
         }
         "download" => {
             let id = request["message"].as_i64().and_then(|id| i32::try_from(id).ok()).ok_or("Message inconnu.")?;
