@@ -15,6 +15,8 @@ struct DownloadItem: Codable, Identifiable, Hashable {
     var received: Int64 = 0
     var total: Int64 = 0
     var error: String?
+    /// Nom complet dans la source, avec le tweak.
+    var variant: String?
 
     var fraction: Double { total > 0 ? min(1, Double(received) / Double(total)) : 0 }
 }
@@ -80,11 +82,13 @@ final class DownloadManager: NSObject, ObservableObject {
 
     // MARK: Actions
 
-    func add(_ app: SourceClient.CatalogApp, version: AvailableVersion, source: UpdateSource?) {
-        guard item(for: app.bundleID) == nil else { return }
-        items.append(DownloadItem(name: app.name, bundleID: app.bundleID, iconURL: app.iconURL, version: version,
-                                  source: source, total: version.size))
-        AppModel.shared.append("Téléchargement ajouté : \(app.name) \(version.version)")
+    /// `title` : nom donné à l'app dans la bibliothèque.
+    func add(_ item: StoreApp, version: AvailableVersion, title: String) {
+        let app = item.app
+        guard self.item(for: app.bundleID) == nil else { return }
+        items.append(DownloadItem(name: title, bundleID: app.bundleID, iconURL: app.iconURL, version: version,
+                                  source: item.updateSource, total: version.size, variant: app.name))
+        AppModel.shared.append("Téléchargement ajouté : \(app.name) \(version.version) (\(item.sourceName))")
         startNext()
     }
 
@@ -247,10 +251,12 @@ extension AppModel {
         }
         var app = try LibraryStore.adopt(file, name: item.name)
         app.source = item.source
+        app.variant = item.variant
         app.sourceVersion = item.version.version.isEmpty ? nil : item.version.version
         if let i = apps.firstIndex(where: { !$0.hasIPA && $0.sourceBundleID == app.sourceBundleID && $0.custom?.isCopy != true }) {
             attach(app, to: i)
             apps[i].source = app.source
+            apps[i].variant = app.variant
             apps[i].sourceVersion = app.sourceVersion
             LibraryStore.save(apps)
         } else if let existing = apps.first(where: { isSameApp($0, app) }) {

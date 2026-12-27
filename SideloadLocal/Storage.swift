@@ -69,6 +69,8 @@ struct SideloadedApp: Codable, Identifiable, Hashable {
     var buildVersion: String?
     /// Version telle que la source la nomme (ex. « 7.5.1-9.2.2 »), si installée depuis la source.
     var sourceVersion: String?
+    /// Nom complet dans la source, avec le tweak (« Halide (Ombre 1.0.5 b5) »).
+    var variant: String?
     /// Fichiers du tweak injecté (empreinte du mod), pour ne pas passer à un autre mod.
     var fingerprint: [String]?
     /// IPA précédente, gardée pour revenir en arrière.
@@ -96,6 +98,12 @@ struct SideloadedApp: Codable, Identifiable, Hashable {
     var hasPrevious: Bool { previousURL.map { FileManager.default.fileExists(atPath: $0.path) } ?? false }
     /// Version affichée : celle de la source si connue, sinon celle de l'IPA.
     var displayVersion: String? { sourceVersion ?? version }
+    /// « Ombre 1.0.5 b5 », si le nom de la source le dit.
+    var tweakLabel: String? {
+        guard let variant else { return nil }
+        let name = VariantName.parse(variant, title: name)
+        return name.tweak.isEmpty ? nil : [name.tweak, name.build].filter { !$0.isEmpty }.joined(separator: " ")
+    }
     /// Expiration du profil ; un compte Apple gratuit donne 7 jours.
     var expiresAt: Date? { profileExpiresAt ?? installedAt.map { $0.addingTimeInterval(7 * 24 * 3600) } }
 }

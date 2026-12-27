@@ -157,6 +157,11 @@ Structure :
 
 ## Nouveautés
 
+### 3.7.0
+
+- **Une seule ligne par app**, toutes sources confondues. Sa fiche a trois menus : **tweak**, **source** et **version**. Chaque choix est une IPA complète publiée par la source ; pour ajouter un tweak à une IPA soi-même, voir « Modifier l'app ».
+- « Mettre à jour » n'apparaît plus que pour le tweak et la source de l'app installée, et la bibliothèque indique son tweak.
+
 ### 3.6.0
 
 - **Une seule ligne par app** dans le Store, avec sa dernière version. Les autres versions sont dans un menu de sa fiche.

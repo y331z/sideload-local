@@ -139,13 +139,17 @@ enum SourceClient {
         case .altstore:
             guard let url = URL(string: source.location) else { throw EngineError(message: "Lien de source invalide.") }
             let catalog = try await catalog(url)
-            // Plusieurs mods peuvent garder le même identifiant : celui du même nom d'abord.
             let candidates = catalog.apps.filter { $0.bundleID == bundleID }
-            let name = VersionSort.groupName(appName, version: "")
-            guard let app = candidates.first(where: { VersionSort.groupName($0.name, version: $0.versions.first?.version ?? "") == name }) ?? candidates.first else {
+            guard !candidates.isEmpty else {
                 return SourceVersions(versions: [], note: "Cette source (\(catalog.name)) ne contient pas \(bundleID).")
             }
-            return SourceVersions(versions: app.versions, note: app.versions.isEmpty ? "Aucune version téléchargeable dans cette source." : nil)
+            // Plusieurs tweaks gardent le même identifiant : seulement les versions de celui qu'on a.
+            let title = VariantName.title(candidates.map(\.name))
+            let tweak = VariantName.parse(appName, title: title).tweak.lowercased()
+            let same = candidates.count == 1 ? candidates : candidates.filter { VariantName.parse($0.name, title: title).tweak.lowercased() == tweak }
+            let versions = same.count == 1 ? same[0].versions
+                : same.flatMap(\.versions).sorted { VersionSort.isNewer(($0.version, $0.date), than: ($1.version, $1.date)) }
+            return SourceVersions(versions: versions, note: versions.isEmpty ? "Aucune version de ce tweak dans cette source." : nil)
         }
     }
 

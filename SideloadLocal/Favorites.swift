@@ -8,22 +8,24 @@ final class FavoriteStore: ObservableObject {
 
     /// Copie légère de chaque app : la page s'affiche même avant la lecture des sources.
     @Published private(set) var items: [StoreApp] = []
-    private var keys = Set<String>()
 
     private init() { reload() }
 
     /// Relit les favoris (lancement, ou restauration d'une sauvegarde).
     func reload() {
         let text = UserDefaults.standard.string(forKey: Self.key) ?? ""
-        items = (try? JSONDecoder().decode([StoreApp].self, from: Data(text.utf8))) ?? []
-        keys = Set(items.map(\.favoriteKey))
+        var seen = Set<String>()
+        items = ((try? JSONDecoder().decode([StoreApp].self, from: Data(text.utf8))) ?? []).filter { seen.insert($0.favoriteKey).inserted }
     }
 
-    func contains(_ item: StoreApp) -> Bool { keys.contains(item.favoriteKey) }
+    func contains(_ item: StoreApp) -> Bool {
+        let store = StoreModel.shared, key = store.groupID(item)
+        return items.contains { store.groupID($0) == key }
+    }
 
     func toggle(_ item: StoreApp) {
-        let key = item.favoriteKey
-        if keys.contains(key) { items.removeAll { $0.favoriteKey == key } } else { items.insert(item.light, at: 0) }
+        let store = StoreModel.shared, key = store.groupID(item)
+        if contains(item) { items.removeAll { store.groupID($0) == key } } else { items.insert((store.title(item) ?? item).light, at: 0) }
         save()
     }
 
@@ -38,21 +40,20 @@ final class FavoriteStore: ObservableObject {
     }
 
     private func save() {
-        keys = Set(items.map(\.favoriteKey))
         if let data = try? JSONEncoder().encode(items) { UserDefaults.standard.set(String(decoding: data, as: UTF8.self), forKey: Self.key) }
     }
 }
 
 extension StoreApp {
-    /// La même app dans la même source, quelle que soit sa version.
-    var favoriteKey: String { "\(link)|\(app.bundleID)|\(VersionSort.groupName(app.name, version: app.versions.first?.version ?? ""))" }
+    /// Un favori est un titre, quels que soient le tweak, la source et la version.
+    var favoriteKey: String { group ?? app.bundleID }
 
     fileprivate var light: StoreApp {
         var versions = Array(app.versions.prefix(1))
         for i in versions.indices { versions[i].notes = "" }
         let small = SourceClient.CatalogApp(bundleID: app.bundleID, name: app.name, developer: app.developer, subtitle: String(app.subtitle.prefix(200)),
                                             iconURL: app.iconURL, versions: versions, category: app.category, minimumOS: app.minimumOS, tint: app.tint)
-        return StoreApp(app: small, link: link, sourceName: sourceName, featured: false, repository: repository, isFile: isFile)
+        return StoreApp(app: small, link: link, sourceName: sourceName, featured: false, repository: repository, isFile: isFile, group: group)
     }
 }
 
@@ -88,12 +89,8 @@ struct FavoritesPage: View {
     @ObservedObject private var store = StoreModel.shared
 
     var body: some View {
-        // Version à jour de chaque favori, s'il est toujours dans sa source.
-        let wanted = Set(favorites.items.map(\.favoriteKey))
-        let bundles = Set(favorites.items.map(\.app.bundleID))
-        let live = Dictionary(store.apps.filter { bundles.contains($0.app.bundleID) && wanted.contains($0.favoriteKey) }.map { ($0.favoriteKey, $0) }, uniquingKeysWith: { a, _ in a })
         List {
-            ForEach(favorites.items, id: \.favoriteKey) { StoreRow(item: live[$0.favoriteKey] ?? $0) }
+            ForEach(favorites.items, id: \.favoriteKey) { StoreRow(item: store.title($0) ?? $0) } // la ligne à jour, si ses sources sont lues
                 .onDelete { favorites.remove(at: $0) }
                 .onMove { favorites.move(from: $0, to: $1) }
         }

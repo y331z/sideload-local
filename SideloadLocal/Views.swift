@@ -373,7 +373,8 @@ struct AppRow: View {
                                 .accessibilityLabel("Mise à jour disponible")
                         }
                     }
-                    Text(app.displayVersion.map { String(localized: "Version \($0)") } ?? (app.hasIPA ? String(localized: "Version inconnue") : String(localized: "IPA à ajouter")))
+                    Text([app.displayVersion.map { String(localized: "Version \($0)") } ?? (app.hasIPA ? String(localized: "Version inconnue") : String(localized: "IPA à ajouter")), app.tweakLabel]
+                        .compactMap { $0 }.joined(separator: " · "))
                         .font(.caption).foregroundStyle(.secondary).lineLimit(1)
                     if model.waitingForWiFi.contains(app.id) {
                         Label("En attente du Wi‑Fi", systemImage: "wifi.exclamationmark")

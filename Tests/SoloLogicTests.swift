@@ -353,3 +353,29 @@ final class VersionSortTests: XCTestCase {
         XCTAssertFalse(VersionSort.isNewer(("2.0", day), than: ("2.0", day)))
     }
 }
+
+final class VariantNameTests: XCTestCase {
+    func testTitle() {
+        XCTAssertEqual(VariantName.title(["Halide", "Halide (Ombre 1.0.0 b29)", "Halide (Lune 1.5.1)"]), "Halide")
+        XCTAssertEqual(VariantName.title(["NotesFaucon", "NotesFaucon", "NotesAigle", "iota6.0-13.1.0"]), "Notes")
+        XCTAssertEqual(VariantName.title(["Halide", "OmbreHalide", "Halide++"]), "Halide")
+        XCTAssertEqual(VariantName.title(["Manic EMU v2.1.0"]), "Manic EMU")
+        XCTAssertEqual(VariantName.title(["Fruit Ninja 2"]), "Fruit Ninja 2")
+        XCTAssertEqual(VariantName.title(["3D Scanner"]), "3D Scanner")
+        XCTAssertEqual(VariantName.title(["Halide (Ombre)", "Halide (Lune)"]), "Halide")
+    }
+
+    func testParse() {
+        let cases: [(String, String, String, String)] = [
+            ("Halide (Ombre 1.0.5 b5)", "Halide", "Ombre", "1.0.5 b5"), ("Halide (Ombre 1.5.1 · sans widget)", "Halide", "Ombre", "1.5.1 · sans widget"),
+            ("Halide (Ombre+Lune+Pic)", "Halide", "Ombre+Lune+Pic", ""), ("NotesFaucon", "Notes", "Faucon", ""), ("Halide", "Halide", "", ""),
+            ("Halide 3.5.2", "Halide", "", "3.5.2"), ("Halide - Ombre v2.0", "Halide", "Ombre", "2.0"), ("Halide v3.5", "Halide", "", "3.5"),
+            ("iota6.0-13.1.0", "Notes", "iota", "6.0-13.1.0")
+        ]
+        for (name, title, tweak, build) in cases {
+            let result = VariantName.parse(name, title: title)
+            XCTAssertEqual(result.tweak, tweak, name)
+            XCTAssertEqual(result.build, build, name)
+        }
+    }
+}

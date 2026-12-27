@@ -55,7 +55,7 @@ extension AppModel {
             guard let source = app.source else { continue }
             do {
                 let result = try await SourceClient.versions(bundleID: app.sourceBundleID ?? Self.baseBundleID(app.bundleID ?? ""),
-                                                             appName: app.name, source: source)
+                                                             appName: app.variant ?? app.name, source: source)
                 let update = newestUpdate(for: app, in: result.versions)
                 guard let i = apps.firstIndex(where: { $0.id == app.id }) else { continue }
                 if apps[i].available != update {
@@ -81,7 +81,7 @@ extension AppModel {
     func versions(for app: SideloadedApp) async throws -> SourceVersions {
         guard let source = app.source else { throw EngineError(message: "Pas de source pour cette app.") }
         return try await SourceClient.versions(bundleID: app.sourceBundleID ?? Self.baseBundleID(app.bundleID ?? ""),
-                                               appName: app.name, source: source)
+                                               appName: app.variant ?? app.name, source: source)
     }
 
     func setSource(_ source: UpdateSource?, for app: SideloadedApp) {
@@ -124,7 +124,7 @@ extension AppModel {
     /// Installe une version de la source. `explicit` : choisie à la main dans la liste
     /// des versions (une version plus ancienne est alors permise, après confirmation).
     @discardableResult
-    func installVersion(_ version: AvailableVersion, for app: SideloadedApp, explicit: Bool) async -> Bool {
+    func installVersion(_ version: AvailableVersion, for app: SideloadedApp, explicit: Bool, variant: StoreApp? = nil) async -> Bool {
         guard !isBusy else { append("Une autre opération est en cours : réessaie quand elle est finie."); return false }
         busyApp = app.id
         progress = 0
@@ -169,6 +169,12 @@ extension AppModel {
             entry.fingerprint = adopted.fingerprint
             entry.sourceVersion = version.version
             entry.available = nil
+            // Tweak ou source choisis dans le Store : les prochaines mises à jour les suivent.
+            if let variant {
+                entry.variant = variant.app.name
+                entry.source = variant.updateSource
+                entry.suggestedSource = nil
+            }
             apps[index] = entry
             LibraryStore.save(apps)
             append("« \(entry.name) » \(version.version) vérifiée (même app\(explicit ? "" : ", pas plus ancienne, même mod")).")

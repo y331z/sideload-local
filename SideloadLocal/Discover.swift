@@ -188,10 +188,13 @@ private struct DiscoverRows: View {
     let items: [StoreApp]
     var dates = false
     @ObservedObject private var favorites = FavoriteStore.shared
+    @ObservedObject private var store = StoreModel.shared
+    @EnvironmentObject private var model: AppModel
 
     var body: some View {
         VStack(spacing: 0) {
             ForEach(items) { item in
+                let choose = !dates && store.needsChoice(item) && model.owned(store.bundles(item)) == nil
                 HStack(spacing: 12) {
                     NavigationLink(value: StoreRoute.app(item)) {
                         HStack(spacing: 14) {
@@ -204,6 +207,7 @@ private struct DiscoverRows: View {
                                 Text(item.caption).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
                             }
                             Spacer(minLength: 0)
+                            if choose { ChooseLabel() }
                             if dates, let date = item.date {
                                 Text(date.formatted(.dateTime.day().month(.abbreviated)))
                                     .font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
@@ -213,7 +217,7 @@ private struct DiscoverRows: View {
                     }
                     .buttonStyle(.plain)
                     .contextMenu { FavoriteMenuItem(item: item) }
-                    if !dates { GetButton(item: item) }
+                    if !dates, !choose { GetButton(item: item) }
                 }
                 .padding(.vertical, 8)
                 if item.id != items.last?.id { Divider().padding(.leading, 64) }
@@ -313,7 +317,7 @@ struct HomeView: View {
             // Une app avec plusieurs versions, mise en favori pour l'essai suivant.
             Task {
                 await store.load()
-                guard let app = store.apps.first(where: { $0.app.versions.count > 1 }) else { return }
+                guard let app = (store.titles.first { store.needsChoice($0) } ?? store.titles.first { store.choices($0).count > 1 }) else { return }
                 if !FavoriteStore.shared.contains(app) { FavoriteStore.shared.toggle(app) }
                 path = [.app(app)]
             }
@@ -381,13 +385,13 @@ struct StorePage: View {
     init(searching: Bool) { _searching = State(initialValue: searching) }
 
     private var featured: [StoreApp] {
-        let chosen = store.apps.filter(\.featured)
-        let list = (chosen.isEmpty ? store.apps.filter { !$0.app.screenshots.isEmpty } : chosen).prefix(6)
+        let chosen = store.titles.filter(\.featured)
+        let list = (chosen.isEmpty ? store.titles.filter { !$0.app.screenshots.isEmpty } : chosen).prefix(6)
         // Deux par ligne : pas de tuile seule à la fin.
         return Array(list.count > 1 ? list.prefix(list.count / 2 * 2) : list)
     }
     private var recent: [StoreApp] {
-        Array(store.apps.filter { $0.date != nil }.sorted { ($0.date ?? .distantPast) > ($1.date ?? .distantPast) }.prefix(8))
+        Array(store.titles.filter { $0.date != nil }.sorted { ($0.date ?? .distantPast) > ($1.date ?? .distantPast) }.prefix(8))
     }
 
     var body: some View {
@@ -415,8 +419,7 @@ struct StorePage: View {
 
     @ViewBuilder private func results(_ text: String) -> some View {
         // Les apps dont le nom correspond d'abord ; celles qui en parlent dans leur description ensuite.
-        let ranked = store.apps.compactMap { app in app.rank(text).map { (rank: $0, app: app) } }
-        let found = Array((0...3).flatMap { level in ranked.filter { $0.rank == level }.map(\.app) }.prefix(60))
+        let found = Array(store.search(text).prefix(60))
         if found.isEmpty { ContentUnavailableView.search(text: text) } else { DiscoverRows(items: found).modifier(StoreCard()) }
     }
 
@@ -440,7 +443,7 @@ struct StorePage: View {
         if !store.failed.isEmpty {
             Label("Sources injoignables : \(store.failed.joined(separator: ", "))", systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(.orange)
         }
-        if !store.apps.isEmpty { CategoryCard(apps: store.apps) }
+        if !store.apps.isEmpty { CategoryCard(apps: store.titles) }
         if !featured.isEmpty {
             VStack(alignment: .leading, spacing: 14) {
                 HStack(alignment: .firstTextBaseline) {
@@ -465,7 +468,7 @@ struct StorePage: View {
                     .buttonStyle(.plain)
                     .accessibilityHint("Toutes les apps")
                     Spacer()
-                    Text("\(store.apps.count) apps").font(.subheadline).foregroundStyle(.secondary)
+                    Text("\(store.titles.count) apps").font(.subheadline).foregroundStyle(.secondary)
                 }
                 DiscoverRows(items: recent, dates: true).modifier(StoreCard())
             }

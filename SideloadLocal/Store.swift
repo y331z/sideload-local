@@ -38,6 +38,10 @@ struct StoreApp: Identifiable, Hashable, Codable {
     var isFile = false
     /// Bibliothèques ajoutées, si l'IPA a déjà été lue.
     var files: [String]?
+    /// Ligne d'un titre du Store (voir `TitleIndex`) ; nil pour une app précise d'une source.
+    var group: String?
+    /// « 9.2.10 · 4 tweaks · 2 sources »
+    var note: String?
 
     /// Où chercher ses prochaines versions.
     var updateSource: UpdateSource? {
@@ -51,6 +55,7 @@ struct StoreApp: Identifiable, Hashable, Codable {
         a.app.bundleID == b.app.bundleID && a.app.name == b.app.name && a.app.iconURL == b.app.iconURL && a.link == b.link
             && a.app.versions.first?.url == b.app.versions.first?.url && a.app.versions.first?.version == b.app.versions.first?.version
             && a.app.versions.count == b.app.versions.count && a.files == b.files
+            && a.group == b.group && a.note == b.note
     }
 
     func hash(into hasher: inout Hasher) {
@@ -62,7 +67,7 @@ struct StoreApp: Identifiable, Hashable, Codable {
     var date: Date? { app.versions.first?.date }
     /// « Auteur 1.2.0 »
     var caption: String {
-        [app.developer.isEmpty ? sourceName : app.developer, app.versions.first?.version ?? ""].filter { !$0.isEmpty }.joined(separator: " ")
+        note ?? [app.developer.isEmpty ? sourceName : app.developer, app.versions.first?.version ?? ""].filter { !$0.isEmpty }.joined(separator: " ")
     }
 
     func matches(_ query: String) -> Bool { rank(query) != nil }
@@ -85,7 +90,13 @@ final class StoreModel: ObservableObject {
         var apps: [StoreApp]
     }
 
+    /// Toutes les apps de toutes les sources.
     @Published private(set) var apps: [StoreApp] = []
+    /// Les mêmes, une seule ligne par titre.
+    @Published private(set) var titles: [StoreApp] = []
+    private(set) var index = TitleIndex()
+    private(set) var titleByID: [String: StoreApp] = [:]
+    var choiceCache: [String: [StoreChoice]] = [:]
     @Published private(set) var loading = false
     /// Sources qui n'ont pas répondu.
     @Published private(set) var failed: [String] = []
@@ -170,7 +181,12 @@ final class StoreModel: ObservableObject {
     private func rebuild() {
         let links = SourceStore.userSources
         names = contents.mapValues(\.name)
-        apps = links.flatMap { contents[$0]?.apps ?? [] }
+        let all = links.flatMap { contents[$0]?.apps ?? [] }
+        index = TitleIndex(all)
+        choiceCache = [:]
+        titleByID = Dictionary(index.titles.compactMap { item in item.group.map { ($0, item) } }, uniquingKeysWith: { a, _ in a })
+        apps = all
+        titles = index.titles
     }
 
     // MARK: Ajouter un lien
@@ -330,7 +346,7 @@ private struct StoreListView: View {
     let category: String?
 
     private var apps: [StoreApp] {
-        store.apps.filter { category == nil || $0.app.category == category }
+        store.titles.filter { category == nil || $0.app.category == category }
             .sorted { $0.app.name.localizedStandardCompare($1.app.name) == .orderedAscending }
     }
 
@@ -345,6 +361,8 @@ private struct StoreListView: View {
 
 struct StoreRow: View {
     let item: StoreApp
+    @EnvironmentObject private var model: AppModel
+    @ObservedObject private var store = StoreModel.shared
 
     var body: some View {
         NavigationLink(value: StoreRoute.app(item)) {
@@ -355,22 +373,33 @@ struct StoreRow: View {
                     Text(item.caption).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 }
                 Spacer(minLength: 4)
-                GetButton(item: item)
+                if store.needsChoice(item), model.owned(store.bundles(item)) == nil { ChooseLabel() } else { GetButton(item: item) }
             }
         }
     }
 }
 
-/// « Obtenir », avancée du téléchargement, « Mettre à jour » ou « Ajoutée ».
+extension AppModel {
+    /// L'app de la bibliothèque qui a l'un de ces identifiants.
+    func owned(_ bundles: Set<String>) -> SideloadedApp? {
+        apps.first { $0.hasIPA && $0.custom?.isCopy != true && bundles.contains($0.sourceBundleID ?? "") }
+    }
+}
+
+/// « Obtenir », avancée du téléchargement, « Mettre à jour », « Installer cette version » ou « Ajoutée ».
 struct GetButton: View {
     @EnvironmentObject private var model: AppModel
     @ObservedObject private var downloads = DownloadManager.shared
+    @ObservedObject private var store = StoreModel.shared
     let item: StoreApp
-    /// Version choisie dans la fiche ; nil : la dernière.
-    var version: AvailableVersion?
+    /// IPA choisie dans la fiche ; nil : celle que propose la ligne.
+    var choice: StoreChoice?
 
     var body: some View {
-        if let download = downloads.item(for: item.app.bundleID) {
+        let bundles: Set<String> = choice == nil ? store.bundles(item) : [choice?.app.app.bundleID ?? ""]
+        let mine = model.owned(bundles)
+        let target = choice ?? store.preferred(item, mine)
+        if let download = downloads.items.last(where: { bundles.contains($0.bundleID) && $0.state != .done }) {
             switch download.state {
             case .running:
                 ProgressView(value: download.fraction).progressViewStyle(.circular).controlSize(.small)
@@ -379,27 +408,34 @@ struct GetButton: View {
             default:
                 Button("Reprendre") { downloads.resume(download.id) }.buttonStyle(.bordered).controlSize(.small)
             }
-        } else if let mine = model.apps.first(where: { $0.sourceBundleID == item.app.bundleID && $0.hasIPA && $0.custom?.isCopy != true }) {
-            if let latest = item.app.versions.first, version == nil || version == latest, mine.displayVersion.map({ VersionCompare.compare(latest.version, to: $0) == .newer }) ?? false {
-                Button("Mettre à jour") {
-                    if let source = item.updateSource, mine.source != source { model.setSource(source, for: mine) }
-                    Task { await model.installVersion(latest, for: mine, explicit: false) }
+        } else if let mine {
+            if let target {
+                let same = store.isSame(target, mine)
+                let exact = same && mine.displayVersion == target.version.version && (mine.variant ?? target.app.app.name) == target.app.app.name
+                if same, mine.displayVersion.map({ VersionCompare.compare(target.version.version, to: $0) == .newer }) ?? false {
+                    install("Mettre à jour", target, mine, explicit: false).controlSize(.small)
+                } else if !exact, choice != nil || (item.group == nil && !same) {
+                    // Autre tweak, autre source ou version plus ancienne : choisi à la main, l'IPA actuelle est gardée.
+                    install(choice == nil ? "Installer" : "Installer cette version", target, mine, explicit: true)
+                } else {
+                    added
                 }
-                .buttonStyle(.accent).controlSize(.small).disabled(model.isBusy)
-            } else if let version, mine.displayVersion != version.version {
-                // Choisie à la main : une version plus ancienne est permise, l'IPA actuelle est gardée.
-                Button("Installer cette version") {
-                    if let source = item.updateSource, mine.source != source { model.setSource(source, for: mine) }
-                    Task { await model.installVersion(version, for: mine, explicit: true) }
-                }
-                .buttonStyle(.accent).disabled(model.isBusy)
             } else {
-                Text("Ajoutée").font(.caption.bold()).foregroundStyle(.secondary)
+                added
             }
         } else {
-            Button("Obtenir") { if let v = version ?? item.app.versions.first { downloads.add(item.app, version: v, source: item.updateSource) } }
-                .buttonStyle(.bordered).buttonBorderShape(.capsule).tint(.primary).fontWeight(.semibold)
+            Button("Obtenir") {
+                if let target { downloads.add(target.app, version: target.version, title: item.group == nil ? target.app.app.name : item.app.name) }
+            }
+            .buttonStyle(.bordered).buttonBorderShape(.capsule).tint(.primary).fontWeight(.semibold)
         }
+    }
+
+    private var added: some View { Text("Ajoutée").font(.caption.bold()).foregroundStyle(.secondary) }
+
+    private func install(_ title: LocalizedStringKey, _ target: StoreChoice, _ mine: SideloadedApp, explicit: Bool) -> some View {
+        Button(title) { Task { await model.installVersion(target.version, for: mine, explicit: explicit, variant: target.app) } }
+            .buttonStyle(.accent).disabled(model.isBusy)
     }
 }
 
@@ -410,11 +446,46 @@ struct StoreAppView: View {
     @State private var fullText = false
     @State private var shot: Int?
     @State private var injected: InjectedTweaks?
-    @State private var chosenID = ""
+    @EnvironmentObject private var model: AppModel
+    @ObservedObject private var store = StoreModel.shared
+    /// Choix faits dans les menus ; vides au départ.
+    @State private var tweak = ""
+    @State private var link = ""
+    @State private var choiceID = ""
 
-    /// Version choisie dans le menu ; la dernière au départ.
-    private var chosen: AvailableVersion? { app.versions.first { $0.id == chosenID } ?? app.versions.first }
-    private var app: SourceClient.CatalogApp { item.app }
+    /// Ce que proposent les trois menus, et l'IPA qui en résulte.
+    private struct Selection {
+        var tweaks: [StoreChoice] = []
+        var sources: [StoreChoice] = []
+        var versions: [StoreChoice] = []
+        var chosen: StoreChoice?
+    }
+
+    private var selection: Selection {
+        let all = store.choices(item)
+        // Au départ : ce qu'on a déjà, sinon le plus récent.
+        let start = store.preferred(item, model.owned(store.bundles(item))) ?? all.first
+        func first(_ list: [StoreChoice], by key: (StoreChoice) -> String) -> [StoreChoice] {
+            var seen = Set<String>()
+            return list.filter { seen.insert(key($0)).inserted }
+        }
+        var result = Selection()
+        result.tweaks = first(all) { $0.tweakKey }
+        let wantedTweak = tweak.isEmpty ? start?.tweakKey : tweak == Self.unnamed ? "" : tweak
+        let ofTweak = all.filter { $0.tweakKey == wantedTweak }
+        result.sources = first(ofTweak) { $0.app.link }
+        let wantedLink = ofTweak.contains { $0.app.link == link } ? link : ofTweak.contains { $0.app.link == start?.app.link } ? start?.app.link : ofTweak.first?.app.link
+        result.versions = ofTweak.filter { $0.app.link == wantedLink }
+        result.chosen = result.versions.first { $0.id == choiceID } ?? (tweak.isEmpty && link.isEmpty ? result.versions.first { $0.id == start?.id } : nil) ?? result.versions.first
+        return result
+    }
+
+    /// Valeur du menu pour un tweak sans nom.
+    private static let unnamed = "?"
+    private var choice: StoreChoice? { selection.chosen }
+    private var chosen: AvailableVersion? { choice?.version }
+    /// Textes et images de l'IPA choisie.
+    private var app: SourceClient.CatalogApp { choice?.app.app ?? item.app }
 
     var body: some View {
         ScrollView {
@@ -460,7 +531,7 @@ struct StoreAppView: View {
                     if let chosen { fact("Version", chosen.version) }
                     if let minimum = app.minimumOS, !minimum.isEmpty { fact("iOS minimum", compatibility(minimum)) }
                     fact("Jailbreak", jailbreak)
-                    fact("Source", item.sourceName)
+                    fact("Source", choice?.app.sourceName ?? item.sourceName)
                     if let injected {
                         fact("Tweaks injectés", injected.tweaks.isEmpty ? String(localized: "Aucun détecté") : injected.tweaks.joined(separator: ", "))
                         if !injected.engines.isEmpty { fact("Moteur de tweaks", injected.engines.joined(separator: ", ")) }
@@ -496,33 +567,47 @@ struct StoreAppView: View {
     private var header: some View {
         VStack(spacing: 6) {
             RemoteIcon(url: app.iconURL, size: 120).padding(.bottom, 8)
-            Text(app.name).font(.title.bold()).multilineTextAlignment(.center)
+            Text(item.group == nil ? app.name : item.app.name).font(.title.bold()).multilineTextAlignment(.center)
             if !app.developer.isEmpty { Text(app.developer).font(.subheadline).foregroundStyle(.secondary) }
-            GetButton(item: item, version: chosen).controlSize(.large).padding(.top, 8)
-            if app.versions.count > 1 { versionMenu.padding(.top, 6) }
+            GetButton(item: item, choice: choice).controlSize(.large).padding(.top, 8)
+            choiceMenus.padding(.top, 14)
         }
         .frame(maxWidth: .infinity)
     }
 
-    /// Toutes les versions, la plus récente en premier.
-    private var versionMenu: some View {
-        Menu {
-            Picker("Version", selection: Binding(get: { chosen?.id ?? "" }, set: { chosenID = $0 })) {
-                ForEach(app.versions) { version in
-                    Text([version.version, version.date?.formatted(date: .abbreviated, time: .omitted)].compactMap { $0 }.joined(separator: " · ")).tag(version.id)
+    /// Tweak, puis source, puis version : chaque menu ne montre que ce qui existe avec le précédent.
+    @ViewBuilder private var choiceMenus: some View {
+        let now = selection
+        if let chosen = now.chosen, now.tweaks.count > 1 || now.sources.count > 1 || now.versions.count > 1 || !chosen.tweak.isEmpty {
+            VStack(spacing: 0) {
+                if now.tweaks.count > 1 || !chosen.tweak.isEmpty {
+                    ChoiceMenu(title: "Tweak", options: now.tweaks.map { (id: $0.tweakKey.isEmpty ? Self.unnamed : $0.tweakKey,
+                                                                              label: $0.tweak.isEmpty ? String(localized: "Non précisé") : $0.tweak) },
+                               selection: Binding(get: { chosen.tweakKey.isEmpty ? Self.unnamed : chosen.tweakKey }, set: { tweak = $0; choiceID = "" }))
+                    Divider()
                 }
+                ChoiceMenu(title: "Source", options: now.sources.map { (id: $0.app.link, label: $0.app.sourceName) },
+                           selection: Binding(get: { chosen.app.link }, set: { value in tweak = chosen.tweakKey.isEmpty ? Self.unnamed : chosen.tweakKey; link = value; choiceID = "" }))
+                Divider()
+                ChoiceMenu(title: "Version", options: now.versions.map { (id: $0.id, label: label($0)) },
+                           selection: Binding(get: { chosen.id }, set: { value in
+                               tweak = chosen.tweakKey.isEmpty ? Self.unnamed : chosen.tweakKey
+                               link = chosen.app.link
+                               choiceID = value
+                           }))
             }
-        } label: {
-            HStack(spacing: 6) {
-                Text("Version \(chosen?.version ?? "")").lineLimit(1)
-                Image(systemName: "chevron.up.chevron.down").font(.caption.bold())
+            .padding(.horizontal, 16)
+            .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            if now.tweaks.count > 1 {
+                Text("Chaque choix est une app complète : le tweak est déjà dedans.").font(.caption).foregroundStyle(.secondary).padding(.top, 4)
             }
-            .font(.subheadline.weight(.medium))
-            .padding(.horizontal, 14).padding(.vertical, 8)
-            .background(Color(.secondarySystemFill), in: Capsule())
         }
-        .buttonStyle(.plain)
-        .accessibilityHint("\(app.versions.count) versions")
+    }
+
+    /// « 9.2.10 (1.0.5 b5) · 24 déc. 2026 »
+    private func label(_ choice: StoreChoice) -> String {
+        [choice.version.version + (choice.build.isEmpty ? "" : " (\(choice.build))"), choice.version.date?.formatted(date: .abbreviated, time: .omitted)]
+            .compactMap { $0 }.joined(separator: " · ")
     }
 
     private func compatibility(_ minimum: String) -> String {

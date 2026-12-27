@@ -11,6 +11,10 @@ struct ReleaseNote: Identifiable {
 
 enum ReleaseNotes {
     static let all: [ReleaseNote] = [
+        ReleaseNote(version: "3.7.0",
+                    new: ["Une seule ligne par app, toutes sources confondues. Dans sa fiche, choisis le tweak, la source et la version.",
+                          "La bibliothèque indique le tweak de chaque app."],
+                    fixes: ["« Mettre à jour » n'apparaît plus que pour le tweak et la source que tu as vraiment."]),
         ReleaseNote(version: "3.6.0",
                     new: ["Une seule ligne par app dans le Store, avec sa dernière version. Choisis une autre version dans le menu de sa fiche.",
                           "Favoris : touche l'étoile d'une app, et retrouve-la avec le bouton Favoris de l'accueil."],

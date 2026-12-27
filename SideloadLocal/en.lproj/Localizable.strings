@@ -830,3 +830,9 @@
 "Retirer des favoris" = "Remove from favorites";
 "Installer cette version" = "Install this version";
 "%lld versions" = "%lld versions";
+"Tweak" = "Tweak";
+"Choisir" = "Choose";
+"Non précisé" = "Not specified";
+"%lld tweaks" = "%lld tweaks";
+"%lld sources" = "%lld sources";
+"Chaque choix est une app complète : le tweak est déjà dedans." = "Each choice is a complete app: the tweak is already inside.";
