@@ -824,3 +824,9 @@
 "Chargement…" = "Loading…";
 "Le classement est vide pour cette catégorie." = "The chart is empty for this category.";
 "Classement d'Apple dans le pays où tu es. Pour restaurer une app, il faut l'avoir déjà téléchargée avec ton compte ; une app gratuite peut être ajoutée au moment de choisir la version." = "Apple's chart for the country you're in. To restore an app, you need to have downloaded it before with your account; a free app can be added when you choose the version.";
+"Aucun favori" = "No favorites";
+"Ouvre une app du Store et touche l'étoile en haut à droite." = "Open an app in the Store and tap the star at the top right.";
+"Ajouter aux favoris" = "Add to favorites";
+"Retirer des favoris" = "Remove from favorites";
+"Installer cette version" = "Install this version";
+"%lld versions" = "%lld versions";

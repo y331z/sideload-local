@@ -332,3 +332,24 @@ final class HomeCountryTests: XCTestCase {
         XCTAssertEqual(HomeCountry.code(timeZone: "GMT", region: nil), "fr")
     }
 }
+
+final class VersionSortTests: XCTestCase {
+    func testGroupName() {
+        for name in ["Halide", "Halide 3.5.2", "halide v3.5.2", "Halide (3.5.2)", "Halide - 3.5.2"] {
+            XCTAssertEqual(VersionSort.groupName(name, version: "3.5.2"), "halide", name)
+        }
+        // Deux mods différents restent séparés.
+        XCTAssertNotEqual(VersionSort.groupName("Spotify (Chroma)", version: "9.2.2"), VersionSort.groupName("Spotify", version: "9.2.2"))
+        XCTAssertEqual(VersionSort.groupName("1.0", version: "1.0"), "1.0")
+        XCTAssertEqual(VersionSort.groupName("App", version: ""), "app")
+    }
+
+    func testOrder() {
+        let day = Date(timeIntervalSince1970: 0)
+        let list: [(version: String, date: Date?)] = [("3.4.1", nil), ("3.10.0", nil), ("3.5.2", nil), ("3.5", nil), ("v4.0", nil), ("3.5.0-beta2", nil)]
+        XCTAssertEqual(list.sorted { VersionSort.isNewer($0, than: $1) }.map(\.version).prefix(3), ["v4.0", "3.10.0", "3.5.2"])
+        // Même numéro : la date décide.
+        XCTAssertTrue(VersionSort.isNewer(("2.0", day.addingTimeInterval(60)), than: ("2.0", day)))
+        XCTAssertFalse(VersionSort.isNewer(("2.0", day), than: ("2.0", day)))
+    }
+}

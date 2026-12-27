@@ -157,6 +157,12 @@ Structure :
 
 ## Nouveautés
 
+### 3.6.0
+
+- **Une seule ligne par app** dans le Store, avec sa dernière version. Les autres versions sont dans un menu de sa fiche.
+- **Favoris** : une étoile dans la fiche de chaque app (ou un appui long sur sa ligne), et un bouton Favoris sur l'accueil.
+- Recherche : les apps dont le nom correspond passent en premier.
+
 ### 3.5.2
 
 - Restaurer : le catalogue et la recherche suivent le pays où se trouve l'iPhone (d'après son fuseau horaire), et plus la région choisie dans Réglages.

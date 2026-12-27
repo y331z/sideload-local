@@ -50,7 +50,7 @@ struct StoreApp: Identifiable, Hashable, Codable {
     static func == (a: StoreApp, b: StoreApp) -> Bool {
         a.app.bundleID == b.app.bundleID && a.app.name == b.app.name && a.app.iconURL == b.app.iconURL && a.link == b.link
             && a.app.versions.first?.url == b.app.versions.first?.url && a.app.versions.first?.version == b.app.versions.first?.version
-            && a.files == b.files
+            && a.app.versions.count == b.app.versions.count && a.files == b.files
     }
 
     func hash(into hasher: inout Hasher) {
@@ -65,8 +65,13 @@ struct StoreApp: Identifiable, Hashable, Codable {
         [app.developer.isEmpty ? sourceName : app.developer, app.versions.first?.version ?? ""].filter { !$0.isEmpty }.joined(separator: " ")
     }
 
-    func matches(_ query: String) -> Bool {
-        [app.name, app.developer, app.subtitle, app.bundleID, app.about].contains { $0.localizedStandardContains(query) }
+    func matches(_ query: String) -> Bool { rank(query) != nil }
+
+    /// Place dans les résultats : nom qui commence par le texte, nom qui le contient, puis auteur, puis description.
+    func rank(_ query: String) -> Int? {
+        if let range = app.name.localizedStandardRange(of: query) { return range.lowerBound == app.name.startIndex ? 0 : 1 }
+        if app.developer.localizedStandardContains(query) || app.bundleID.localizedStandardContains(query) { return 2 }
+        return app.subtitle.localizedStandardContains(query) || app.about.localizedStandardContains(query) ? 3 : nil
     }
 }
 
@@ -293,7 +298,7 @@ enum StoreCategory {
 /// des liens par valeur renvoyait au début dès qu'on touchait une app.
 enum StoreRoute: Hashable {
     case store(searching: Bool), sources, restore, restoreApp(RestoreApp)
-    case downloads, updates, all
+    case downloads, updates, all, favorites
     case category(String)
     case catalog(String)
     case app(StoreApp)
@@ -310,6 +315,7 @@ struct StoreRouteView: View {
         case .restore: RestoreView()
         case .restoreApp(let app): RestoreAppView(app: app)
         case .updates: AppUpdatesView()
+        case .favorites: FavoritesPage()
         case .all: StoreListView(category: nil)
         case .category(let id): StoreListView(category: id)
         case .catalog(let link): CatalogView(link: link)
@@ -346,7 +352,7 @@ struct StoreRow: View {
                 RemoteIcon(url: item.app.iconURL, size: 48)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(item.app.name).font(.subheadline.bold()).lineLimit(1)
-                    Text(item.app.subtitle.isEmpty ? item.app.developer : item.app.subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    Text(item.caption).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 }
                 Spacer(minLength: 4)
                 GetButton(item: item)
@@ -360,6 +366,8 @@ struct GetButton: View {
     @EnvironmentObject private var model: AppModel
     @ObservedObject private var downloads = DownloadManager.shared
     let item: StoreApp
+    /// Version choisie dans la fiche ; nil : la dernière.
+    var version: AvailableVersion?
 
     var body: some View {
         if let download = downloads.item(for: item.app.bundleID) {
@@ -372,17 +380,24 @@ struct GetButton: View {
                 Button("Reprendre") { downloads.resume(download.id) }.buttonStyle(.bordered).controlSize(.small)
             }
         } else if let mine = model.apps.first(where: { $0.sourceBundleID == item.app.bundleID && $0.hasIPA && $0.custom?.isCopy != true }) {
-            if let latest = item.app.versions.first, mine.displayVersion.map({ VersionCompare.compare(latest.version, to: $0) == .newer }) ?? false {
+            if let latest = item.app.versions.first, version == nil || version == latest, mine.displayVersion.map({ VersionCompare.compare(latest.version, to: $0) == .newer }) ?? false {
                 Button("Mettre à jour") {
                     if let source = item.updateSource, mine.source != source { model.setSource(source, for: mine) }
                     Task { await model.installVersion(latest, for: mine, explicit: false) }
                 }
                 .buttonStyle(.accent).controlSize(.small).disabled(model.isBusy)
+            } else if let version, mine.displayVersion != version.version {
+                // Choisie à la main : une version plus ancienne est permise, l'IPA actuelle est gardée.
+                Button("Installer cette version") {
+                    if let source = item.updateSource, mine.source != source { model.setSource(source, for: mine) }
+                    Task { await model.installVersion(version, for: mine, explicit: true) }
+                }
+                .buttonStyle(.accent).disabled(model.isBusy)
             } else {
                 Text("Ajoutée").font(.caption.bold()).foregroundStyle(.secondary)
             }
         } else {
-            Button("Obtenir") { if let v = item.app.versions.first { downloads.add(item.app, version: v, source: item.updateSource) } }
+            Button("Obtenir") { if let v = version ?? item.app.versions.first { downloads.add(item.app, version: v, source: item.updateSource) } }
                 .buttonStyle(.bordered).buttonBorderShape(.capsule).tint(.primary).fontWeight(.semibold)
         }
     }
@@ -395,7 +410,10 @@ struct StoreAppView: View {
     @State private var fullText = false
     @State private var shot: Int?
     @State private var injected: InjectedTweaks?
+    @State private var chosenID = ""
 
+    /// Version choisie dans le menu ; la dernière au départ.
+    private var chosen: AvailableVersion? { app.versions.first { $0.id == chosenID } ?? app.versions.first }
     private var app: SourceClient.CatalogApp { item.app }
 
     var body: some View {
@@ -427,7 +445,7 @@ struct StoreAppView: View {
                     .padding(.horizontal)
                 }
 
-                if let latest = app.versions.first {
+                if let latest = chosen {
                     VStack(alignment: .leading, spacing: 6) {
                         Text("Nouveautés").font(.title3.bold())
                         Text(["Version \(latest.version)", latest.date?.formatted(date: .abbreviated, time: .omitted)].compactMap { $0 }.joined(separator: " · "))
@@ -439,7 +457,7 @@ struct StoreAppView: View {
 
                 VStack(spacing: 10) {
                     if !app.developer.isEmpty { fact("Développeur", app.developer) }
-                    if let latest = app.versions.first { fact("Version", latest.version) }
+                    if let chosen { fact("Version", chosen.version) }
                     if let minimum = app.minimumOS, !minimum.isEmpty { fact("iOS minimum", compatibility(minimum)) }
                     fact("Jailbreak", jailbreak)
                     fact("Source", item.sourceName)
@@ -448,7 +466,7 @@ struct StoreAppView: View {
                         if !injected.engines.isEmpty { fact("Moteur de tweaks", injected.engines.joined(separator: ", ")) }
                     }
                     if !app.category.isEmpty { fact("Catégorie", StoreCategory.info(app.category).name) }
-                    if let size = app.versions.first?.size, size > 0 { fact("Taille", ByteCountFormatter.string(fromByteCount: size, countStyle: .file)) }
+                    if let size = chosen?.size, size > 0 { fact("Taille", ByteCountFormatter.string(fromByteCount: size, countStyle: .file)) }
                     fact("Identifiant", app.bundleID)
                 }
                 .padding(.horizontal)
@@ -456,9 +474,11 @@ struct StoreAppView: View {
             .padding(.vertical)
         }
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar { ToolbarItem(placement: .topBarTrailing) { FavoriteButton(item: item) } }
         // Lus dans l'IPA à distance (quelques centaines de Ko), sans la télécharger.
-        .task(id: item.id) {
-            guard let url = app.versions.first?.url, let details = await RemoteIPA.shared.details(url) else { return }
+        .task(id: chosen?.url) {
+            injected = nil
+            guard let url = chosen?.url, let details = await RemoteIPA.shared.details(url), !Task.isCancelled else { return }
             injected = InjectedTweaks(files: details.files)
         }
         .sheet(isPresented: Binding(get: { shot != nil }, set: { if !$0 { shot = nil } })) {
@@ -478,9 +498,31 @@ struct StoreAppView: View {
             RemoteIcon(url: app.iconURL, size: 120).padding(.bottom, 8)
             Text(app.name).font(.title.bold()).multilineTextAlignment(.center)
             if !app.developer.isEmpty { Text(app.developer).font(.subheadline).foregroundStyle(.secondary) }
-            GetButton(item: item).controlSize(.large).padding(.top, 8)
+            GetButton(item: item, version: chosen).controlSize(.large).padding(.top, 8)
+            if app.versions.count > 1 { versionMenu.padding(.top, 6) }
         }
         .frame(maxWidth: .infinity)
+    }
+
+    /// Toutes les versions, la plus récente en premier.
+    private var versionMenu: some View {
+        Menu {
+            Picker("Version", selection: Binding(get: { chosen?.id ?? "" }, set: { chosenID = $0 })) {
+                ForEach(app.versions) { version in
+                    Text([version.version, version.date?.formatted(date: .abbreviated, time: .omitted)].compactMap { $0 }.joined(separator: " · ")).tag(version.id)
+                }
+            }
+        } label: {
+            HStack(spacing: 6) {
+                Text("Version \(chosen?.version ?? "")").lineLimit(1)
+                Image(systemName: "chevron.up.chevron.down").font(.caption.bold())
+            }
+            .font(.subheadline.weight(.medium))
+            .padding(.horizontal, 14).padding(.vertical, 8)
+            .background(Color(.secondarySystemFill), in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint("\(app.versions.count) versions")
     }
 
     private func compatibility(_ minimum: String) -> String {

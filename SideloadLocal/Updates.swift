@@ -139,7 +139,10 @@ enum SourceClient {
         case .altstore:
             guard let url = URL(string: source.location) else { throw EngineError(message: "Lien de source invalide.") }
             let catalog = try await catalog(url)
-            guard let app = catalog.apps.first(where: { $0.bundleID == bundleID }) else {
+            // Plusieurs mods peuvent garder le même identifiant : celui du même nom d'abord.
+            let candidates = catalog.apps.filter { $0.bundleID == bundleID }
+            let name = VersionSort.groupName(appName, version: "")
+            guard let app = candidates.first(where: { VersionSort.groupName($0.name, version: $0.versions.first?.version ?? "") == name }) ?? candidates.first else {
                 return SourceVersions(versions: [], note: "Cette source (\(catalog.name)) ne contient pas \(bundleID).")
             }
             return SourceVersions(versions: app.versions, note: app.versions.isEmpty ? "Aucune version téléchargeable dans cette source." : nil)
@@ -245,7 +248,32 @@ enum SourceClient {
                               minimumOS: (app["versions"] as? [[String: Any]])?.first?["minOSVersion"] as? String ?? app["minOSVersion"] as? String,
                               tint: text(app["tintColor"]))
         }
-        return Catalog(name: name, apps: apps, featured: root["featuredApps"] as? [String] ?? [])
+        return Catalog(name: name, apps: grouped(apps), featured: root["featuredApps"] as? [String] ?? [])
+    }
+
+    /// Une seule app par nom, avec toutes ses versions, la plus récente en premier.
+    static func grouped(_ apps: [CatalogApp]) -> [CatalogApp] {
+        var order: [String] = []
+        var groups: [String: [CatalogApp]] = [:]
+        for app in apps {
+            let key = app.bundleID + "|" + VersionSort.groupName(app.name, version: app.versions.first?.version ?? "")
+            if groups[key] == nil { order.append(key) }
+            groups[key, default: []].append(app)
+        }
+        return order.compactMap { key in
+            guard let group = groups[key] else { return nil }
+            // Une seule entrée : la source range déjà ses versions elle-même.
+            if group.count == 1 { return group[0] }
+            var seen = Set<URL>()
+            let versions = group.flatMap(\.versions).filter { seen.insert($0.url).inserted }
+                .sorted { VersionSort.isNewer(($0.version, $0.date), than: ($1.version, $1.date)) }
+            // Description et icône : celles de l'entrée la plus récente.
+            guard let latest = versions.first, let main = group.first(where: { $0.versions.contains(latest) }) else { return group[0] }
+            return CatalogApp(bundleID: main.bundleID, name: main.name, developer: main.developer, subtitle: main.subtitle, iconURL: main.iconURL,
+                              versions: versions, about: main.about, category: main.category,
+                              screenshots: main.screenshots.isEmpty ? group.first { !$0.screenshots.isEmpty }?.screenshots ?? [] : main.screenshots,
+                              minimumOS: main.minimumOS, tint: main.tint)
+        }
     }
 
     /// Dépôts GitHub dont le nom ressemble à l'app et qui publient des .ipa (recherche automatique).

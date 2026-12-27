@@ -187,6 +187,7 @@ private struct CategoryCard: View {
 private struct DiscoverRows: View {
     let items: [StoreApp]
     var dates = false
+    @ObservedObject private var favorites = FavoriteStore.shared
 
     var body: some View {
         VStack(spacing: 0) {
@@ -196,7 +197,10 @@ private struct DiscoverRows: View {
                         HStack(spacing: 14) {
                             RemoteIcon(url: item.app.iconURL, size: 50)
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(item.app.name).font(.body.weight(.medium)).lineLimit(1)
+                                HStack(spacing: 5) {
+                                    Text(item.app.name).font(.body.weight(.medium)).lineLimit(1)
+                                    if favorites.contains(item) { Image(systemName: "star.fill").font(.caption2).foregroundStyle(.yellow).accessibilityLabel("Favori") }
+                                }
                                 Text(item.caption).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
                             }
                             Spacer(minLength: 0)
@@ -208,6 +212,7 @@ private struct DiscoverRows: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .contextMenu { FavoriteMenuItem(item: item) }
                     if !dates { GetButton(item: item) }
                 }
                 .padding(.vertical, 8)
@@ -265,9 +270,10 @@ struct HomeView: View {
                         }
                         RoundButton(systemImage: "magnifyingglass", label: "Rechercher") { path = [.store(searching: true)] }
                     }
-                    HStack(spacing: 12) {
+                    HStack(spacing: 10) {
                         action("Store", "bag.fill", .store(searching: false))
                         action("Sources", "shippingbox.fill", .sources)
+                        action("Favoris", "star.fill", .favorites)
                         action("Restaurer", "clock.arrow.circlepath", .restore)
                     }
                     content
@@ -302,6 +308,15 @@ struct HomeView: View {
         case "restaurer": path = [.restore]
         case "bibliotheque": model.tab = 0
         case "reglages": model.tab = 5
+        case "favoris": path = [.favorites]
+        case "fiche":
+            // Une app avec plusieurs versions, mise en favori pour l'essai suivant.
+            Task {
+                await store.load()
+                guard let app = store.apps.first(where: { $0.app.versions.count > 1 }) else { return }
+                if !FavoriteStore.shared.contains(app) { FavoriteStore.shared.toggle(app) }
+                path = [.app(app)]
+            }
         case "gps": SoloModel.shared.open(.tool(.gps))
         default: break
         }
@@ -313,7 +328,7 @@ struct HomeView: View {
         return Button { path = [route] } label: {
             VStack(spacing: 10) {
                 Image(systemName: symbol).font(.system(size: 24, weight: .semibold)).foregroundStyle(.tint).frame(height: 28)
-                Text(title).font(.subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
+                Text(title).font(.footnote.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.7).padding(.horizontal, 4)
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 18)
@@ -399,7 +414,9 @@ struct StorePage: View {
     }
 
     @ViewBuilder private func results(_ text: String) -> some View {
-        let found = Array(store.apps.filter { $0.matches(text) }.prefix(60))
+        // Les apps dont le nom correspond d'abord ; celles qui en parlent dans leur description ensuite.
+        let ranked = store.apps.compactMap { app in app.rank(text).map { (rank: $0, app: app) } }
+        let found = Array((0...3).flatMap { level in ranked.filter { $0.rank == level }.map(\.app) }.prefix(60))
         if found.isEmpty { ContentUnavailableView.search(text: text) } else { DiscoverRows(items: found).modifier(StoreCard()) }
     }
 

@@ -17,7 +17,7 @@ struct LibraryBackupInfo: Codable {
 }
 
 enum LibraryBackup {
-    private static let stringKeys = ["theme", "accent", "anisette", "ip", "travelMode"]
+    private static let stringKeys = ["theme", "accent", "anisette", "ip", "travelMode", FavoriteStore.key]
     private static let flagKeys = ["autoRefresh", "autoSwitchAccount", "liquidGlass", "reduceAnimations", "realistic"]
     private static let numberKeys = ["refreshDaysBefore"]
 
@@ -123,6 +123,7 @@ extension AppModel {
         LibraryStore.save(apps)
         info.sources.forEach(addUserSource)
         LibraryBackup.apply(info)
+        FavoriteStore.shared.reload()
         let defaults = UserDefaults.standard
         if let value = defaults.object(forKey: "autoRefresh") as? Bool { autoRefresh = value }
         if let value = defaults.object(forKey: "refreshDaysBefore") as? Int { refreshDaysBefore = value }

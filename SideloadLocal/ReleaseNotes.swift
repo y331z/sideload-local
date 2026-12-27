@@ -11,6 +11,10 @@ struct ReleaseNote: Identifiable {
 
 enum ReleaseNotes {
     static let all: [ReleaseNote] = [
+        ReleaseNote(version: "3.6.0",
+                    new: ["Une seule ligne par app dans le Store, avec sa dernière version. Choisis une autre version dans le menu de sa fiche.",
+                          "Favoris : touche l'étoile d'une app, et retrouve-la avec le bouton Favoris de l'accueil."],
+                    fixes: ["Recherche : les apps dont le nom correspond passent en premier."]),
         ReleaseNote(version: "3.5.2",
                     new: [],
                     fixes: ["Restaurer : le catalogue suit le pays où tu es, et plus la région réglée dans l'iPhone."]),
