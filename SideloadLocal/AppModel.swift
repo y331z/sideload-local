@@ -719,6 +719,7 @@ final class AppModel: ObservableObject {
         if isBusy { append("Une installation est en cours : rajoute l'IPA de Solo quand elle est finie.") }
         let cert = selfCertificate
         let ok = await run(UUID(), needsAccount: cert == nil) {
+            await WiFi.prepareTunnel()
             guard await WiFi.canUseTunnel else { throw EngineError(message: WiFi.required) }
             let dir = try await self.engine.prepareApp(app.ipaURL, bundleID: self.selfBaseID)
             UserDefaults.standard.set(current, forKey: "pendingSelfUpdate")
@@ -1099,6 +1100,7 @@ final class AppModel: ObservableObject {
     func refreshSelf() async -> Bool {
         let cert = selfCertificate
         return await run(UUID(), needsAccount: cert == nil) {
+            await WiFi.prepareTunnel()
             guard await WiFi.canUseTunnel else { throw EngineError(message: WiFi.required) }
             // Remet l'identifiant d'origine : la signature y rajoute l'équipe, comme la première fois.
             // On garde l'identifiant actuel sans le suffixe d'équipe : c'est celui déjà
@@ -1225,7 +1227,8 @@ final class AppModel: ObservableObject {
     /// tunnel ne répond pas, le port a peut-être changé (redémarrage) : on cherche par Bonjour.
     func withTunnel<T>(needed: Bool = true, pairingNeeded: Bool = true, _ work: (Data, UInt16) async throws -> T) async throws -> T {
         guard let pairing = PairingStore.load() ?? (pairingNeeded ? nil : Data()) else { throw EngineError(message: "Fichier d'appairage absent.") }
-        // Sans Wi‑Fi (et sans l'essai en données mobiles), inutile d'attendre : on le dit tout de suite.
+        // Sans Wi‑Fi : on tente le VPN loopback intégré avant de renoncer.
+        if needed { await WiFi.prepareTunnel() }
         if needed, !WiFi.canUseTunnel { throw EngineError(message: WiFi.required) }
         saveSettings()
         let saved = UInt16(exactly: UserDefaults.standard.integer(forKey: "rpPort")) ?? 0
@@ -1389,6 +1392,8 @@ final class AppModel: ObservableObject {
         // Re-signer Solo ferme l'app, donc arrête la position simulée : jamais tout seul pendant une simulation.
         let selfDue = selfNeedsRefresh && !((trigger == .open || trigger == .background) && GPSModel.shared.isActive)
         // Sans Wi‑Fi (ni VPN allumé pour l'essai en données mobiles), on attend, sans erreur ni notification.
+        // À la demande, on tente le VPN loopback intégré ; en tâche de fond, on ne force rien.
+        if trigger == .manual || trigger == .shortcut { await WiFi.prepareTunnel() }
         let ready = trigger == .manual || trigger == .shortcut ? WiFi.canUseTunnel : WiFi.tunnelIsLikely
         if (!due.isEmpty || selfDue), !ready {
             lastAutoSummary = String(localized: "En attente du Wi‑Fi : la re-signature se fera dès que l'iPhone sera en Wi‑Fi.")

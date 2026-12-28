@@ -100,9 +100,16 @@ enum WiFi {
     static var cellularTrial: Bool { UserDefaults.standard.object(forKey: trialKey) as? Bool ?? true }
 
     /// Une action demandée par l'utilisateur peut passer par le tunnel.
-    @MainActor static var canUseTunnel: Bool { NetworkMonitor.shared.wifi || cellularTrial }
+    @MainActor static var canUseTunnel: Bool { NetworkMonitor.shared.wifi || cellularTrial || LoopbackVPN.shared.isOn }
     /// Pour ce qui part tout seul : sans Wi‑Fi, seulement si un VPN est allumé.
-    @MainActor static var tunnelIsLikely: Bool { NetworkMonitor.shared.wifi || (cellularTrial && NetworkMonitor.hasVPN()) }
+    @MainActor static var tunnelIsLikely: Bool { NetworkMonitor.shared.wifi || LoopbackVPN.shared.isOn || (cellularTrial && NetworkMonitor.hasVPN()) }
+
+    /// Avant d'ouvrir le tunnel : allume le VPN loopback intégré s'il n'y a ni Wi‑Fi ni VPN externe.
+    /// Sans effet si le droit réseau manque (repli silencieux sur le VPN externe).
+    @MainActor static func prepareTunnel() async {
+        guard !NetworkMonitor.shared.wifi, !NetworkMonitor.hasVPN() else { return }
+        await LoopbackVPN.shared.connect()
+    }
 }
 
 /// Fenêtre « Connexion impossible : Wi‑Fi requis ».

@@ -159,6 +159,11 @@ Structure :
 
 ## Nouveautés
 
+### 3.9.1
+
+- Le **VPN intégré** sert aussi à **installer, mettre à jour et re-signer** les apps (plus seulement le GPS) : Solo l'allume avant d'ouvrir le tunnel. En 4G, l'installation n'a plus besoin de Clash Mi si le VPN intégré fonctionne.
+- Note : l'installation a besoin d'Internet (serveurs Apple) **en même temps** que le tunnel, donc le « blink » qui coupe la 4G ne s'applique qu'au GPS, pas à l'installation.
+
 ### 3.9.0
 
 - **VPN intégré** : une extension `NEPacketTunnelProvider` ouvre le tunnel loopback (`10.7.0.1`) dans Solo, sans app VPN séparée. Il faut que la signature accorde le droit réseau (`packet-tunnel-provider`) — Solo l'active en best-effort sur l'App ID ; sinon il garde Clash Mi / LocalDevVPN.
