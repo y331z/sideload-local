@@ -107,7 +107,7 @@ enum WiFi {
     /// Avant d'ouvrir le tunnel : allume le VPN loopback intégré s'il n'y a ni Wi‑Fi ni VPN externe.
     /// Sans effet si le droit réseau manque (repli silencieux sur le VPN externe).
     @MainActor static func prepareTunnel() async {
-        guard !NetworkMonitor.shared.wifi, !NetworkMonitor.hasVPN() else { return }
+        guard LoopbackVPN.shared.canTry, !NetworkMonitor.shared.wifi, !NetworkMonitor.hasVPN() else { return }
         await LoopbackVPN.shared.connect()
     }
 }

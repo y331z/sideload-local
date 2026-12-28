@@ -159,6 +159,10 @@ Structure :
 
 ## Nouveautés
 
+### 3.9.2
+
+- VPN intégré : un compte Apple **gratuit** n'a pas droit à une extension VPN (Apple répond 403 à la signature). Solo le détecte et **arrête de l'essayer**, sans délai ni message répété ; il garde Clash Mi / LocalDevVPN. Le VPN intégré ne sert qu'aux certificats qui ont le droit réseau (compte payant, certificat importé).
+
 ### 3.9.1
 
 - Le **VPN intégré** sert aussi à **installer, mettre à jour et re-signer** les apps (plus seulement le GPS) : Solo l'allume avant d'ouvrir le tunnel. En 4G, l'installation n'a plus besoin de Clash Mi si le VPN intégré fonctionne.

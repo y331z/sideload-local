@@ -11,6 +11,9 @@ struct ReleaseNote: Identifiable {
 
 enum ReleaseNotes {
     static let all: [ReleaseNote] = [
+        ReleaseNote(version: "3.9.2",
+                    new: [],
+                    fixes: ["VPN intégré : si ton compte Apple ne l'autorise pas (compte gratuit), Solo arrête de l'essayer — plus de délai ni de messages répétés. Clash Mi reste utilisé normalement."]),
         ReleaseNote(version: "3.9.1",
                     new: ["Installer et re-signer en 4G avec le VPN intégré, comme le GPS : plus besoin de Clash Mi si le VPN intégré marche chez toi."],
                     fixes: []),
