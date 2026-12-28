@@ -212,6 +212,46 @@ pub trait AppIdsApi {
 
         Ok(())
     }
+
+    /// Enable the Network Extensions (packet-tunnel-provider) capability on this App ID so the
+    /// downloaded provisioning profile carries the entitlement. Best-effort: callers ignore errors.
+    async fn add_network_extension(
+        &mut self,
+        team: &DeveloperTeam,
+        app_id: &AppId,
+    ) -> Result<(), Report> {
+        let dev_session = self.developer_session();
+
+        let mut headers = dev_session
+            .get_headers()
+            .await
+            .context("Failed to get anisette headers")?;
+        headers.insert(
+            "Content-Type",
+            HeaderValue::from_static("application/vnd.api+json"),
+        );
+        headers.insert(
+            "Accept",
+            HeaderValue::from_static("application/vnd.api+json"),
+        );
+
+        dev_session
+                .get_grandslam_client()
+                .patch(&format!(
+                    "https://developerservices2.apple.com/services/v1/bundleIds/{}",
+                    app_id.app_id_id
+                ))?
+                .headers(headers)
+                .body(format!(
+                "{{\"data\":{{\"relationships\":{{\"bundleIdCapabilities\":{{\"data\":[{{\"relationships\":{{\"capability\":{{\"data\":{{\"id\":\"NETWORK_EXTENSIONS\",\"type\":\"capabilities\"}}}}}},\"type\":\"bundleIdCapabilities\",\"attributes\":{{\"settings\":[],\"enabled\":true}}}}]}}}},\"id\":\"{}\",\"attributes\":{{\"hasExclusiveManagedCapabilities\":false,\"teamId\":\"{}\",\"bundleType\":\"bundle\",\"identifier\":\"{}\",\"seedId\":\"{}\",\"name\":\"{}\"}},\"type\":\"bundleIds\"}}}}",
+                app_id.app_id_id, team.team_id, app_id.identifier, team.team_id, app_id.name
+            ))
+                .send()
+                .await.context("Failed to request network extension entitlement")?
+                .error_for_status().context("Failed to add network extension entitlement")?;
+
+        Ok(())
+    }
 }
 
 impl AppIdsApi for DeveloperSession {

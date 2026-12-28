@@ -11,6 +11,10 @@ struct ReleaseNote: Identifiable {
 
 enum ReleaseNotes {
     static let all: [ReleaseNote] = [
+        ReleaseNote(version: "3.9.0",
+                    new: ["VPN intégré : Solo peut ouvrir le tunnel sans Clash Mi (si la signature accorde le droit réseau).",
+                          "Connexion 4G : avec un raccourci, change ta position en données mobiles, sans Wi‑Fi."],
+                    fixes: []),
         ReleaseNote(version: "3.8.1",
                     new: ["Les apps des canaux Telegram rejoignent la ligne de leur app : choisis Telegram dans le menu Source de sa fiche.",
                           "Icône, version et tweaks des fichiers Telegram."],

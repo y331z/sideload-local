@@ -182,7 +182,9 @@ final class GPSModel: ObservableObject {
                     append("Connexion perdue (\(error.localizedDescription)), reconnexion…") // puis on repart de zéro ci-dessous
                 }
             }
-            guard WiFi.canUseTunnel else {
+            // Sans Wi‑Fi ni VPN externe, on tente le VPN loopback intégré (pas besoin de Clash Mi).
+            if !NetworkMonitor.shared.wifi, !NetworkMonitor.hasVPN() { await LoopbackVPN.shared.connect() }
+            guard WiFi.canUseTunnel || LoopbackVPN.shared.isOn else {
                 append("Erreur : " + WiFi.required)
                 errorMessage = String(localized: "Wi‑Fi requis pour parler à l'iPhone. Connecte-toi à un réseau Wi‑Fi, puis réessaie.")
                 AppModel.shared.wifiPrompt = WiFiPrompt(queued: nil)
@@ -203,6 +205,40 @@ final class GPSModel: ObservableObject {
         } catch {
             await simulator.disconnect()
             report(error)
+        }
+    }
+
+    /// Connexion en données mobiles (sans Wi‑Fi) : un raccourci coupe la 4G le temps d'ouvrir le tunnel.
+    func applyOnCellular() {
+        guard !isBusy, !CellularConnect.shared.isBusy else { return }
+        guard CLLocationCoordinate2DIsValid(coordinate) else { append("Coordonnées invalides."); return }
+        guard let pairing = PairingStore.load() else {
+            errorMessage = String(localized: "Ajoute le fichier d'appairage pour commencer."); return
+        }
+        save()
+        append("Connexion 4G : lancement du raccourci…")
+        CellularConnect.shared.begin { [weak self] in
+            guard let self else { return false }
+            self.isBusy = true
+            defer { self.isBusy = false }
+            // Le VPN loopback doit tenir pendant que la 4G est coupée.
+            _ = await LoopbackVPN.shared.connect()
+            do {
+                try await self.connectAndStart(pairing)
+                self.waitingWiFi = false
+                self.isActive = true
+                self.activePairing = pairing
+                self.keepAlive.start()
+                self.startRefresh()
+                self.errorMessage = nil
+                self.remember(self.coordinate)
+                self.append(String(format: "Position simulée (4G) : %.6f, %.6f", self.latitude, self.longitude))
+                return true
+            } catch {
+                await self.simulator.disconnect()
+                self.report(error)
+                return false
+            }
         }
     }
 
@@ -300,7 +336,7 @@ final class GPSModel: ObservableObject {
             try await simulator.update(latitude: latitude, longitude: longitude)
         } catch {
             // Sans Wi‑Fi ni VPN utilisable, on attend le Wi‑Fi au lieu d'essayer toutes les 30 s.
-            guard WiFi.tunnelIsLikely else {
+            guard WiFi.tunnelIsLikely || LoopbackVPN.shared.isOn else {
                 if !waitingWiFi { append("Connexion perdue (\(error.localizedDescription)) : en attente du Wi‑Fi.") }
                 waitingWiFi = true
                 errorMessage = String(localized: "Connexion perdue : en attente du Wi‑Fi, la simulation reprendra toute seule.")

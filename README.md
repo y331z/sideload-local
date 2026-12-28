@@ -153,10 +153,16 @@ Structure :
 - `core/` : le cœur en Rust (connexion Apple, signature, tunnel Remote Pairing, installation), exposé à l'app par une interface C (`core/include/sideload_core.h`). `sl-test` est une version en ligne de commande pour Mac (`cargo run --release --features cli --bin sl-test -- account|revoke|apps|install …`).
 - `SideloadLocal/` : l'app SwiftUI. `Solo/` (écran principal), `GPS/`, `Tools/` (les outils), `Logic/` (logique sans interface, testée dans `Tests/`) ; le reste est le module Sideload et les réglages.
 - `Vendor/pancakerestore/` : moteur App Store de [PancakeRestore](https://github.com/alishat0/PancakeRestore) (MIT), construit avec [ipatool](https://github.com/majd/ipatool) (MIT) et l'émulateur [Unicorn](https://github.com/unicorn-engine/unicorn) (**GPL-2.0**). Le code de Solo reste sous licence MIT, mais l'IPA complète, qui contient Unicorn, se distribue selon la GPL-2.0. Textes dans `Vendor/pancakerestore/Licenses/`.
+- VPN loopback et connexion 4G : repris de [taney/locus](https://github.com/taney/Locus) (MIT), lui-même d'après [LocalDevVPN](https://github.com/jkcoxson/LocalDevVPN) / [StosVPN](https://github.com/SideStore/StosVPN).
 - Telegram : [grammers](https://codeberg.org/Lonami/grammers) (MIT ou Apache-2.0).
 - `Vendor/isideload/` : [isideload](https://github.com/nab138/isideload) (MIT), avec une connexion anisette plus robuste.
 
 ## Nouveautés
+
+### 3.9.0
+
+- **VPN intégré** : une extension `NEPacketTunnelProvider` ouvre le tunnel loopback (`10.7.0.1`) dans Solo, sans app VPN séparée. Il faut que la signature accorde le droit réseau (`packet-tunnel-provider`) — Solo l'active en best-effort sur l'App ID ; sinon il garde Clash Mi / LocalDevVPN.
+- **Connexion 4G (sans Wi‑Fi)** : iOS interdit à une app de couper les données mobiles, donc un raccourci le fait. Il les coupe une seconde pendant que Solo ouvre le tunnel, puis les rallume. Réglages GPS › Connexion en 4G explique les actions du raccourci.
 
 ### 3.8.1
 

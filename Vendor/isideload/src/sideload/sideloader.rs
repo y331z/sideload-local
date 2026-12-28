@@ -26,7 +26,7 @@ use apple_codesign_quick::ProvisioningProfile;
 use idevice::provider::IdeviceProvider;
 use plist::Dictionary;
 use rootcause::{option_ext::OptionExt, prelude::*};
-use tracing::info;
+use tracing::{info, warn};
 
 pub struct Sideloader<C: MaxCertsCallback, E: ExtensionsBehaviorCallback> {
     team_selection: TeamSelection,
@@ -160,6 +160,37 @@ impl<C: MaxCertsCallback, E: ExtensionsBehaviorCallback> Sideloader<C, E> {
                 self.dev_session
                     .add_increased_memory_limit(&team, app_id)
                     .await?;
+            }
+        }
+
+        // If the app ships a packet-tunnel extension, best-effort enable the Network Extensions
+        // capability so the profile carries the entitlement. Never fatal: a free account that
+        // cannot grant it just falls back to an external VPN, and normal apps are untouched.
+        let wants_network_extension = {
+            fn is_packet_tunnel(bundle: &crate::sideload::bundle::Bundle) -> bool {
+                bundle
+                    .app_info
+                    .get("NSExtension")
+                    .and_then(|v| v.as_dictionary())
+                    .and_then(|d| d.get("NSExtensionPointIdentifier"))
+                    .and_then(|v| v.as_string())
+                    .map(|id| id.contains("networkextension.packet-tunnel"))
+                    .unwrap_or(false)
+            }
+            is_packet_tunnel(&app.bundle) || app.bundle.app_extensions().iter().any(is_packet_tunnel)
+        };
+        if wants_network_extension {
+            for app_id in app_ids.iter_mut() {
+                if let Err(e) = self
+                    .dev_session
+                    .add_network_extension(&team, app_id)
+                    .await
+                {
+                    warn!(
+                        "Could not enable Network Extensions on {} ({e}); the built-in VPN will be unavailable, external VPN still works.",
+                        app_id.identifier
+                    );
+                }
             }
         }
 

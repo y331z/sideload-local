@@ -338,7 +338,9 @@ struct GPSStatusCard: View {
     @EnvironmentObject private var model: GPSModel
     @ObservedObject private var network = NetworkMonitor.shared
     @AppStorage(WiFi.trialKey) private var cellularTrial = true
+    @ObservedObject private var cellular = CellularConnect.shared
     @State private var copied = false
+    @State private var showCellular = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -405,7 +407,23 @@ struct GPSStatusCard: View {
                         .foregroundStyle(.secondary)
                 }
             }
+            // Sans Wi‑Fi : la connexion en données mobiles (un raccourci coupe la 4G un instant).
+            if !network.wifi, !model.isActive {
+                HStack(spacing: 8) {
+                    Button { model.applyOnCellular() } label: {
+                        Label(cellular.isBusy ? String(localized: "Connexion 4G…") : String(localized: "Connexion 4G"), systemImage: "antenna.radiowaves.left.and.right")
+                    }
+                    .buttonStyle(.bordered).buttonBorderShape(.capsule).controlSize(.small)
+                    .disabled(model.isBusy || cellular.isBusy)
+                    Button { showCellular = true } label: { Image(systemName: "questionmark.circle") }
+                        .buttonStyle(.borderless).controlSize(.small).accessibilityLabel("Comment ça marche")
+                }
+                if case .failed(let why) = cellular.phase {
+                    Label(why, systemImage: "exclamationmark.triangle").font(.caption2).foregroundStyle(.orange)
+                }
+            }
         }
+        .sheet(isPresented: $showCellular) { NavigationStack { CellularSetupView() } }
         .frame(maxWidth: .infinity, alignment: .leading)
         .animation(.snappy, value: model.isActive)
         .animation(.snappy, value: model.errorMessage)
@@ -510,6 +528,14 @@ struct GPSSettingsView: View {
                     Text("Coordonnées précises")
                 } footer: {
                     Text("Garde Solo ouvert ou en arrière-plan : si l'app est fermée, iOS rétablit la vraie position.")
+                }
+                Section {
+                    Toggle("VPN intégré (sans Clash Mi)", isOn: Binding(get: { LoopbackVPN.shared.enabled }, set: { LoopbackVPN.shared.enabled = $0 }))
+                    NavigationLink { CellularSetupView() } label: { Label("Connexion en 4G (sans Wi‑Fi)", systemImage: "antenna.radiowaves.left.and.right") }
+                } header: {
+                    Text("Connexion")
+                } footer: {
+                    Text("Le VPN intégré ouvre le tunnel sans app VPN séparée (il lui faut le droit réseau à la signature, sinon Solo garde Clash Mi). La connexion 4G utilise un raccourci pour couper un instant les données mobiles.")
                 }
                 Section {
                     Toggle("Mouvement réaliste", isOn: $realistic)

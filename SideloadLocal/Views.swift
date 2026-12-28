@@ -37,6 +37,7 @@ struct SoloApp: App {
                 Button("OK") { model.linkMessage = nil }
             } message: { Text(model.linkMessage ?? "") }
             .onOpenURL { url in
+                if url.scheme == CellularConnect.scheme { _ = CellularConnect.shared.handle(url); return }
                 guard url.pathExtension.lowercased() == "ipa" else { return }
                 model.tab = 0
                 SoloModel.shared.open(.tool(.sideload))
